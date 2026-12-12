@@ -30,3 +30,6 @@ Publier avec GitHub Pages (branche main, racine).
 - Drapeau « ⚑ tous ont répondu » sur la tour de contrôle et sur l'écran projeté ; la fin du chrono ne ferme plus la question.
 - « Question N » (numéro du PowerPoint) affiché partout ; correction détaillée (démarche, pourquoi pas les autres, rôle, pilotage) sur la tour ; démarche et rôle sur l'écran joueur.
 - Adresse joueur fixe : `joueur.html` sans paramètre ouvre la séance du cours (séance « réelle » à adresse fixe) ; `classement.html` sans paramètre ouvre la dernière séance (ou celle du cours).
+
+## v19.1 (12/12/2026)
+Banque de 600 questions rééquilibrée : la bonne réponse n'est plus repérable par sa longueur (28 % des cas contre 81 %), plus de précision entre parenthèses réservée à la bonne réponse, mots absolus répartis, répartition A/B/C/D 26/26/24/24 %.
