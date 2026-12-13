@@ -45,7 +45,7 @@ pre.ctx{margin:.5em 0;padding:10px 12px;background:#050A14;border:1px solid var(
 .fxbar .btn.on{background:linear-gradient(180deg,#3FA2DB,#1F6EA6);color:#031422;border-color:var(--gr)}
 .sheet{position:fixed;inset:0 0 54px 0;z-index:50;overflow:auto;background:#060B16;padding:14px 16px}
 .sheet h3{color:var(--cy);margin:1em 0 .3em;font-size:1em}.sheet ul{padding-left:1.2em;margin:.3em 0}.sheet li{margin:.25em 0}
-body{max-width:760px;margin:0 auto}</style></head><body><div id="app" class="wrap"></div><script>/* © 2026 SAS BELM DEVELOPPEMENT. Tous droits réservés.  LAN Live : application d'interaction (jeu 22), cours « Sécurité des accès ». */
+body{max-width:760px;margin:0 auto}body.apercu{padding-top:44px}#apbanner{position:fixed;top:0;left:0;right:0;z-index:200;background:#FF8A3D;color:#111;font-weight:800;text-align:center;padding:10px;border-bottom:3px solid #111}body.apercu #app button:not([onclick^="tfGo"]),body.apercu #app input,body.apercu #app textarea,body.apercu #app select,body.apercu #fx button[onclick*="'sig'"]{pointer-events:none}body.apercu #fx button[onclick*="'sig'"]{opacity:.4}</style></head><body><div id="app" class="wrap"></div><script>/* © 2026 SAS BELM DEVELOPPEMENT. Tous droits réservés.  LAN Live : application d'interaction (jeu 22), cours « Sécurité des accès ». */
 'use strict';
 const AC = {};
 AC.DEFAULT_RELAY = 'https://ntfy.sh';
@@ -325,17 +325,18 @@ textarea.sg,select.sg,input.sg{width:100%;background:#050A14;color:#E8F1FF;borde
 const H = AC.hash(), SID = H.s || AC.PUB.sid, RELAY = H.r || AC.DEFAULT_RELAY;
 const $ = id => document.getElementById(id);
 if (!SID) { document.body.innerHTML = '<div class="card" style="margin:20px">Lien incomplet. Scannez le QR code affiché par l’enseignant.</div>'; throw new Error('no sid'); }
-const LS = 'ac_player_' + SID;
+const LS = 'ac_player_' + SID, APERCU = H.apercu === '1';
 let me = {}, sent = {}, draft = {}, pub = null, recvAt = 0, status = 'connexion…', lastJoin = 0, rk0 = null, sheet = '', dirty = false;
-try { me = JSON.parse(localStorage.getItem(LS) || '{}'); sent = JSON.parse(localStorage.getItem(LS + '_s') || '{}'); } catch (e) {}
+if (!APERCU) { try { me = JSON.parse(localStorage.getItem(LS) || '{}'); sent = JSON.parse(localStorage.getItem(LS + '_s') || '{}'); } catch (e) {} }
 if (!me.pid) me.pid = 'p' + AC.rid(8);
-const save = () => { try { localStorage.setItem(LS, JSON.stringify(me)); localStorage.setItem(LS + '_s', JSON.stringify(sent)); } catch (e) {} };
+if (APERCU) { me = {pid:'apercu', n:'Aperçu', av:0, rep:[]}; document.title = 'JOUEUR · Aperçu joueur (non compté)'; document.addEventListener('DOMContentLoaded', () => { document.body.classList.add('apercu'); const b = document.createElement('div'); b.id = 'apbanner'; b.textContent = '■ Aperçu joueur · non compté'; document.body.prepend(b); }); }
+const save = () => { if (APERCU) return; try { localStorage.setItem(LS, JSON.stringify(me)); localStorage.setItem(LS + '_s', JSON.stringify(sent)); } catch (e) {} };
 const relay = new AC.Relay(RELAY, SID);
-const send = o => relay.post(relay.tP, Object.assign({pid:me.pid}, o));
+const send = o => APERCU ? undefined : relay.post(relay.tP, Object.assign({pid:me.pid}, o));
 relay.sub(relay.tH, 'all', AC.Assembler(s => { pub = s; recvAt = Date.now(); status = 'connecté'; onPub(); render(); }), st => { if (st !== 'ok') { status = 'reconnexion…'; tinyStatus(); } });
 function tinyStatus() { const e = $('st'); if (e) e.textContent = status; }
 const key = () => pub && pub.cur ? pub.cur.qid + '#' + pub.cur.k : '';
-const myRec = () => pub && pub.me && pub.me[me.pid];
+const myRec = () => APERCU ? (pub ? [0, 0] : null) : pub && pub.me && pub.me[me.pid];
 
 window.join = () => {
   const n = ($('nm').value || '').trim().slice(0, 16);
@@ -464,6 +465,7 @@ me.rep = me.rep || []; if (me.av === undefined) me.av = -1;
 let draftName = '', sgNote = '';
 const jmsg = () => ({k:'J', n:me.n, av:me.av >= 0 ? me.av : AC.hnum(me.pid) % AC.AV.length, re:me.re ? 1 : 0, g:me.gen});
 function onPub() {
+  if (APERCU) return;
   if (pub.gen !== undefined) {
     if (me.gen === undefined) { me.gen = pub.gen; save(); }
     else if (pub.gen !== me.gen) { me.gen = pub.gen; if (me.n) { sent = {}; draft = {}; me.tf = null; me.rejoin = true; sheet = ''; } save(); }
@@ -473,7 +475,7 @@ function onPub() {
   if (me.tf && pub.tf && me.tf.id === pub.tf.id && pub.tf.dn && pub.tf.dn.indexOf(me.pid) >= 0 && !me.tf.ack) { me.tf.ack = 1; save(); }
 }
 function flushReports() {
-  if (!me.n) return;
+  if (!me.n || APERCU) return;
   me.rep.forEach(r => { if (!r.ok && (!r.ts || Date.now() - r.ts > 6000) && navigator.onLine !== false) { r.ts = Date.now(); send({k:'R', id:r.id, typ:r.typ, txt:r.txt, q:r.q, sl:r.sl, t:r.t, n:me.n, tb:r.tb, tid:r.tid, tn:r.tn, ns:r.ns}); } });
   save();
 }
@@ -499,6 +501,7 @@ function joinScreen() {
 }
 /* ---------- Signaler (non anonyme, file hors ligne, statut « à approuver par l'enseignant ») ---------- */
 window.sgSend = () => {
+  if (APERCU) return;
   const tq = tfCur(), ns = tq && $('sgn') && $('sgn').checked ? 1 : 0;
   let t = ($('sgt').value || '').trim(); if (!t && ns) t = 'Cette question n’a pas été vue en cours.';
   if (!t) { $('sge').textContent = 'Décrivez le problème en une ou deux phrases.'; return; }
@@ -541,7 +544,7 @@ function topbar() {
   const r = myRec();
   return `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 14px;border-bottom:1px solid #1F3556;background:#0A1326cc">
    <div><b class="mono" style="color:#29D3FF">LAN LIVE</b> ${pub && pub.test ? '<span class="pill test">TEST</span>' : ''}<div class="muted"><span style="font-size:1.3em">${AC.av(me.av >= 0 ? me.av : AC.hnum(me.pid) % AC.AV.length)}</span> ${AC.esc(me.n || '')}</div></div>
-   <div style="text-align:right">${r ? `<div class="mono" style="font-size:1.3em"><b>${r[1]}</b> pts</div><div class="muted">rang ${r[0]} / ${pub.np}</div>` : '<span class="muted">…</span>'}</div></div>`;
+   <div style="text-align:right">${APERCU ? '<span class="muted">■ non compté</span>' : r ? `<div class="mono" style="font-size:1.3em"><b>${r[1]}</b> pts</div><div class="muted">rang ${r[0]} / ${pub.np}</div>` : '<span class="muted">…</span>'}</div></div>`;
 }
 function lb() {
   if (!pub || !pub.lb || !pub.lb.length) return '';
@@ -551,7 +554,7 @@ function lb() {
 /* ---------- test final (règle 33) ---------- */
 const TF = () => pub && pub.tf && pub.tf.st === 'open' ? pub.tf : null;
 function tfState(t) {
-  if (!me.tf || me.tf.id !== t.id) { me.tf = {id:t.id, nom:'', pre:'', ans:{}, cur:0, go:0, done:0, ack:0}; save(); }
+  if (!me.tf || me.tf.id !== t.id) { me.tf = {id:t.id, nom:'', pre:'', ans:{}, cur:0, go:APERCU ? 1 : 0, done:0, ack:0}; save(); }
   return me.tf;
 }
 function tfOrder(t) { return AC.shuf(t.qs.map((x, i) => i), AC.hnum(me.pid + t.id)); }
@@ -602,7 +605,7 @@ function render() {
   else if (TF()) h += tfView();
   else if (pub.end) {
     const r = myRec();
-    h += `<div style="padding:12px"><div class="card" style="text-align:center"><h1 class="mono">Séance terminée</h1><p style="font-size:1.4em;margin:0">Vous terminez <b class="gain">n° ${r[0]}</b> sur ${pub.np}</p><p class="muted">${r[1]} points</p></div>${lb()}</div>`;
+    h += `<div style="padding:12px"><div class="card" style="text-align:center"><h1 class="mono">Séance terminée</h1>${APERCU ? '<p class="muted">Aperçu joueur : le rang et les points d’un joueur s’afficheraient ici.</p>' : `<p style="font-size:1.4em;margin:0">Vous terminez <b class="gain">n° ${r[0]}</b> sur ${pub.np}</p><p class="muted">${r[1]} points</p>`}</div>${lb()}</div>`;
   } else if (pub.cur) h += `<div style="padding:12px">${qView()}${pub.cur.st === 'rev' ? lb() : ''}</div>`;
   else h += `<div style="padding:12px"><div class="card" style="text-align:center"><h2>Connecté</h2><p>${AC.PORTS(12)}</p><p style="font-size:1.15em">En attente de la prochaine question…<br><span class="muted">Regardez l’écran de la salle.</span></p></div>${lb()}</div>`;
   $('app').innerHTML = h + foot;

@@ -3000,6 +3000,7 @@ function exportCSV() {
 /* ---------- liens ---------- */
 const baseHash = () => 's=' + G.sid + (G.relay !== AC.DEFAULT_RELAY ? '&r=' + encodeURIComponent(G.relay) : '') + (AC.hash().ws ? '&ws=' + encodeURIComponent(AC.hash().ws) : '');
 window.joinUrl = () => { const u = new URL('joueur.html', location.href); u.hash = baseHash(); return u.href; };
+window.apercuJoueur = () => { const u = new URL('joueur.html', location.href); u.hash = baseHash() + '&apercu=1'; openModal(`<h2>Aperçu joueur</h2><p class="muted">■ Écran joueur en lecture seule : rien n’est envoyé au relais, aucun point, aucun joueur ajouté. Il suit la séance en direct.</p><iframe id="apif" src="${u.href}" style="width:100%;max-width:460px;height:70vh;border:2px solid #56B4E9;border-radius:12px;display:block;margin:0 auto;background:#060B16" title="Aperçu joueur (non compté)"></iframe>`); };
 window.projUrl = () => { const u = new URL('classement.html', location.href); u.hash = baseHash(); return u.href; };
 function qrSvg(text, size) { const q = qrcode(0, 'M'); q.addData(text); q.make(); return q.createSvgTag({cellSize:Math.max(2, Math.floor(size / q.getModuleCount())), margin:2, scalable:true}); }
 window.copyTxt = (t) => { try { navigator.clipboard.writeText(t); } catch (e) {} };
@@ -3364,7 +3365,7 @@ function header() {
    <div><h1 style="margin:0">LAN Live ${G.test ? '<span class="pill test">MODE TEST</span>' : '<span class="pill live">SÉANCE RÉELLE</span>'}</h1><span class="muted">${AC.PORTS(12)} ${AC.esc(relayStatus)}</span></div>
    <div style="text-align:right"><div class="muted">Synchro PowerPoint</div>${syncBadge()}<div class="muted syncAge">${syncAge()}</div><div><b>${n}</b> joueur${n > 1 ? 's' : ''} connecté${n > 1 ? 's' : ''}</div></div></div>
    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">${tabs.map(t => `<button class="btn ${tab === t[0] ? '' : 'alt'} sm" onclick="window.setTab('${t[0]}')">${t[1]}</button>`).join('')}
-   <span style="flex:1"></span><button class="btn alt sm" onclick="window.sigModal()">⚑ Signaler</button><button class="btn alt sm" onclick="window.open(projUrl(),'_blank')">Ouvrir le classement projeté ↗</button><button class="btn alt sm" onclick="window.exportPack()">Exporter (ZIP .xlsx)</button><button class="btn red sm" onclick="window.newPartie()">↺ Nouvelle partie</button></div>`;
+   <span style="flex:1"></span><button class="btn alt sm" onclick="window.sigModal()">⚑ Signaler</button><button class="btn alt sm" onclick="window.apercuJoueur()">Aperçu joueur</button><button class="btn alt sm" onclick="window.open(projUrl(),'_blank')">Ouvrir le classement projeté ↗</button><button class="btn alt sm" onclick="window.exportPack()">Exporter (ZIP .xlsx)</button><button class="btn red sm" onclick="window.newPartie()">↺ Nouvelle partie</button></div>`;
 }
 function render(force) {
   if (!G) return; ensure();

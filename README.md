@@ -36,3 +36,6 @@ Banque de 600 questions rééquilibrée : la bonne réponse n'est plus repérabl
 
 ## v19.2 (13/12/2026)
 Signaler pendant le test final : le signalement reprend l'identifiant de la question de la banque (et sa position chez l'étudiant) ; case « Cette notion n'a pas été vue en cours » (type « Question non vue en cours ») ; dans la tour de contrôle, la question signalée est affichée avec sa bonne réponse et son explication, et le bouton « Neutraliser cette question » la retire du calcul de toutes les notes (note sur 20 recalculée sur les questions restantes, rétablissement possible, exports mis à jour : colonnes dédiées dans Signalements.xlsx, mention « neutralisée » dans les détails et la synthèse).
+
+## v19.3 (13/12/2026)
+Bouton « Aperçu joueur » dans la tour de contrôle (règle 39) : écran joueur en lecture seule, ouvert dans la TDC, qui suit la séance en direct avec le bandeau « Aperçu joueur · non compté ». Rien n'est envoyé au relais, aucun point, aucun joueur ajouté, rien n'est écrit dans le navigateur ; le bouton Signaler y est désactivé. Code de séance contrôlé (règle 40) : 16 caractères.
