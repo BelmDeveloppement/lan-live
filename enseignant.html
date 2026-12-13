@@ -2753,7 +2753,7 @@ function uniqName(n, pid) {
 }
 function onMsg(o) {
   if (!o || !o.k || !o.pid) return;
-  ensure(); if (G.al[o.pid]) o.pid = G.al[o.pid]; if (v19msg(o)) return;
+  ensure(); o.opid = o.pid; if (G.al[o.pid]) o.pid = G.al[o.pid]; if (v19msg(o)) return;
   let ch = false, imm = false;
   if (o.k === 'J') {
     const n = String(o.n || '?').trim().slice(0, 16) || '?'; const P = G.pl[o.pid];
@@ -3296,7 +3296,7 @@ function tfClose() { if (G.tf && G.tf.st === 'open') { G.tf.st = 'closed'; G.tf.
 function tfOnSlide(closing) { ensure(); if (closing) tfClose(); else tfStart(); }
 async function tfRecv(o) {
   const T = G.tf; if (!T || T.st !== 'open' || o.tid !== T.id || !G.pl[o.pid] || T.res[o.pid]) return;
-  try { const p = await AC.decWith(T.sk, o.d); if (p.tid !== T.id || p.pid !== o.pid) return; T.res[o.pid] = {nom:String(p.nom || '').slice(0, 40), pre:String(p.pre || '').slice(0, 40), a:p.a || {}, t:now()}; commit(true); } catch (e) { console.error('TV', e); }
+  try { const p = await AC.decWith(T.sk, o.d); if (p.tid !== T.id || p.pid !== (o.opid || o.pid)) return; T.res[o.pid] = {nom:String(p.nom || '').slice(0, 40), pre:String(p.pre || '').slice(0, 40), a:p.a || {}, t:now()}; commit(true); } catch (e) { console.error('TV', e); }
 }
 function tfScore(pid) {
   const T = G.tf, r = T.res[pid]; if (!r) return null;
