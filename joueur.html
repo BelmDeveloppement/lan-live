@@ -290,15 +290,39 @@ if (!me.pid) me.pid = 'p' + AC.rid(8);
 const save = () => { try { localStorage.setItem(LS, JSON.stringify(me)); localStorage.setItem(LS + '_s', JSON.stringify(sent)); } catch (e) {} };
 const relay = new AC.Relay(RELAY, SID);
 const send = o => relay.post(relay.tP, Object.assign({pid:me.pid}, o));
-relay.sub(relay.tH, 'all', AC.Assembler(s => { pub = s; recvAt = Date.now(); status = 'connecté'; if (pub.gen && me.gen !== pub.gen) { if (me.gen !== undefined) { me = {pid: 'p' + AC.rid(8)}; } me.gen = pub.gen; sent = {}; draft = {}; save(); } if (pub.cur) { me.lq = pub.cur.qid; } (pub.rk || []).forEach(id => { const r = RQ.find(x => x.id === id); if (r && !r.ack) { r.ack = 1; saveRQ(); } }); render(); }), st => { if (st !== 'ok') { status = 'reconnexion…'; tinyStatus(); } });
+relay.sub(relay.tH, 'all', AC.Assembler(s => { pub = s; recvAt = Date.now(); status = 'connecté'; const ng = AC.nouvelleGeneration(me, pub.gen, AC.rid); if (ng.changed) { me = ng.me; sent = {}; draft = {}; save(); } if (pub.cur) { me.lq = pub.cur.qid; } (pub.rk || []).forEach(id => { const r = RQ.find(x => x.id === id); if (r && !r.ack) { r.ack = 1; saveRQ(); } }); render(); }), st => { if (st !== 'ok') { status = 'reconnexion…'; tinyStatus(); } });
 function tinyStatus() { const e = $('st'); if (e) e.textContent = status; }
 const key = () => pub && pub.cur ? pub.cur.qid + '#' + pub.cur.k : '';
 const myRec = () => pub && pub.me && pub.me[me.pid];
 
+/* Charger après : const AC = {}; et AC.AV (liste des avatars). */
+
+// Au changement de génération de séance (« Nouvelle partie »), le joueur repart à zéro :
+// s'il avait déjà une génération, on crée un nouvel identifiant. Renvoie {me, changed}.
+AC.nouvelleGeneration = function (me, gen, rid) {
+  if (!gen || me.gen === gen) return {me: me, changed: false};
+  let m = me;
+  if (me.gen !== undefined) m = {pid: 'p' + rid(8)};
+  m.gen = gen;
+  return {me: m, changed: true};
+};
+
+// Message d'inscription envoyé à la TDC. Met à jour le joueur (pseudo, avatar).
+AC.messageInscription = function (me, n, re) {
+  me.n = n; me.av = me.av || AC.AV[0];
+  return {k: 'J', n: n, av: me.av, re: re ? 1 : 0, g: me.gen};
+};
+
+// Réinscription automatique : si le joueur a un pseudo, que la TDC ne le connaît pas encore
+// et que la dernière inscription date de plus de 6 s. Renvoie le message ou null.
+AC.messageReinscription = function (me, pub, dejaInscrit, lastJoin, now) {
+  if (!(me.n && pub && !dejaInscrit && now - lastJoin > 6000)) return null;
+  return {k: 'J', n: me.n, av: me.av || '', g: me.gen};
+};
 window.join = () => {
   const n = ($('nm').value || '').trim().slice(0, 16);
   if (!n) { $('err').textContent = 'Saisissez un pseudo.'; return; }
-  me.n = n; me.av = me.av || AC.AV[0]; save(); send({k:'J', n, av:me.av, re:$('re') && $('re').checked ? 1 : 0, g:me.gen}); lastJoin = Date.now(); status = 'inscription envoyée…'; render();
+  const mi = AC.messageInscription(me, n, !!($('re') && $('re').checked)); save(); send(mi); lastJoin = Date.now(); status = 'inscription envoyée…'; render();
 };
 window.pick = i => { const k = key(); if (sent[k] !== undefined) return; draft[k] = i; render(); };
 window.sheetTo = k => { sheet = (sheet === k ? '' : k); if (!sheet && dirty) { dirty = false; render(); return; } renderFx(); };
@@ -344,7 +368,7 @@ setInterval(() => {
   if (t && pub && pub.cur && pub.cur.st === 'open') { t.textContent = r >= 0 ? AC.fmtT(r) : '+' + AC.fmtT(-r); t.style.color = r < 0 ? '#FF8A3D' : ''; if (cb) { cb.style.width = Math.max(0, 100 * r / pub.cur.dur) + '%'; cb.parentNode.className = 'cable' + (r < 8 ? ' low' : ''); }
     const b = $('vb'); if (b && r <= 0) b.textContent = lateLabel(draft[key()]);
     const lt = $('lt'); if (lt) lt.style.display = r <= 0 ? 'block' : 'none'; }
-  if (me.n && pub && !myRec() && Date.now() - lastJoin > 6000) { lastJoin = Date.now(); send({k:'J', n:me.n, av:me.av || '', g:me.gen}); }   // le PC enseignant ne nous connaît pas encore : on se représente
+  const rj = AC.messageReinscription(me, pub, !!myRec(), lastJoin, Date.now()); if (rj) { lastJoin = Date.now(); send(rj); }   // le PC enseignant ne nous connaît pas encore : on se représente
 }, 500);
 
 function topbar() {
