@@ -50,3 +50,11 @@ Bouton « Aperçu joueur » dans la tour de contrôle (règle 39) : écran joueu
 Le jeu 22 gère la reprise par un alias (nouvel appareil → ancien identifiant, `G.al`) : aucune ligne en double. Défaut corrigé : le résultat du test final envoyé depuis le nouvel appareil était rejeté, car l'identifiant chiffré dans le message ne correspondait plus à l'identifiant remplacé par l'alias. La TDC garde désormais l'identifiant d'origine (`opid`) pour cette vérification.
 
 © 2026 SAS BELM DEVELOPPEMENT. Tous droits réservés.
+
+## v19.5 : synchronisation avec le PowerPoint v21
+- Question 117 : la correction ne s'appuie plus sur « CNIL et ANSSI : 12 caractères » ; elle cite la délibération n° 2022-100 de la CNIL (80 bits d'entropie minimum, 12 caractères de 4 types en exemple équivalent). Énoncé reformulé en conséquence.
+- Bouton Rappel : les pages « Rappel · … » sont intitulées « Synthèse · … » ; la page « Une ligne de /etc/shadow » affiche l'anatomie d'une ligne et le tableau des préfixes.
+- Le code de la tour de contrôle est inchangé.
+
+© 2026 SAS BELM DEVELOPPEMENT. Tous droits réservés.
+
