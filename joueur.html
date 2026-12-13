@@ -474,7 +474,7 @@ function onPub() {
 }
 function flushReports() {
   if (!me.n) return;
-  me.rep.forEach(r => { if (!r.ok && (!r.ts || Date.now() - r.ts > 6000) && navigator.onLine !== false) { r.ts = Date.now(); send({k:'R', id:r.id, typ:r.typ, txt:r.txt, q:r.q, sl:r.sl, t:r.t, n:me.n}); } });
+  me.rep.forEach(r => { if (!r.ok && (!r.ts || Date.now() - r.ts > 6000) && navigator.onLine !== false) { r.ts = Date.now(); send({k:'R', id:r.id, typ:r.typ, txt:r.txt, q:r.q, sl:r.sl, t:r.t, n:me.n, tb:r.tb, tid:r.tid, tn:r.tn, ns:r.ns}); } });
   save();
 }
 setInterval(() => { if (pub) flushReports(); }, 6000); window.addEventListener('online', () => { if (pub) flushReports(); });
@@ -499,19 +499,27 @@ function joinScreen() {
 }
 /* ---------- Signaler (non anonyme, file hors ligne, statut « à approuver par l'enseignant ») ---------- */
 window.sgSend = () => {
-  const t = ($('sgt').value || '').trim(); if (!t) { $('sge').textContent = 'Décrivez le problème en une ou deux phrases.'; return; }
-  const c = pub && pub.cur, q = c ? c.qid : '';
-  me.rep.push({id:AC.rid(6), typ:$('sgy').value, txt:t.slice(0, 600), q, sl:c ? c.sl : 0, t:Date.now(), ok:0});
+  const tq = tfCur(), ns = tq && $('sgn') && $('sgn').checked ? 1 : 0;
+  let t = ($('sgt').value || '').trim(); if (!t && ns) t = 'Cette question n’a pas été vue en cours.';
+  if (!t) { $('sge').textContent = 'Décrivez le problème en une ou deux phrases.'; return; }
+  const c = pub && pub.cur, q = c && !tq ? c.qid : '';
+  me.rep.push({id:AC.rid(6), typ:ns ? 'Question non vue en cours' : $('sgy').value, txt:t.slice(0, 600), q, sl:c && !tq ? c.sl : 0, tb:tq ? tq.bi : -1, tid:tq ? tq.tid : '', tn:tq ? tq.pos : 0, ns, t:Date.now(), ok:0});
   save(); flushReports(); sgNote = 'Merci : signalement enregistré. ' + (navigator.onLine === false ? 'Hors ligne : il sera envoyé au retour du réseau.' : 'Envoi en cours.'); sheet = 'sig'; $('sgt').value = ''; renderFx();
 };
+function tfCur() {
+  const t = TF(); if (!t || !me.tf || me.tf.id !== t.id || !me.tf.go || me.tf.done) return null;
+  const ord = tfOrder(t), pg = Math.max(0, Math.min(ord.length - 1, tfPg)), q = t.qs[ord[pg]];
+  return {bi:q[0], txt:q[1], pos:pg + 1, n:ord.length, tid:t.id};
+}
 function sigHtml() {
-  const c = pub && pub.cur;
+  const c = pub && pub.cur, tq = tfCur();
   return `<p class="muted">Un problème de contenu, un bug ou une idée ? Votre pseudo (<b>${AC.esc(me.n || '')}</b>) est enregistré avec le signalement ; l’enseignant l’approuvera ou non en fin de séance. Un signalement n’a aucun effet sur vos points.</p>
-   <p class="muted">Concerne : ${c ? '<b>Question ' + AC.num(c.qid) + '</b> · page ' + c.sl : 'la séance en général'}</p>
+   <p class="muted">Concerne : ${tq ? '<b>Test final · question ' + tq.pos + ' / ' + tq.n + '</b> : « ' + AC.esc(tq.txt.length > 140 ? tq.txt.slice(0, 140) + '…' : tq.txt) + ' »' : c ? '<b>Question ' + AC.num(c.qid) + '</b> · page ' + c.sl : 'la séance en général'}</p>
+   ${tq ? '<label style="display:block;margin:6px 0"><input type="checkbox" id="sgn"> ■ Cette notion n’a pas été vue en cours (la question est tout de même dans le test)</label>' : ''}
    <select id="sgy" class="sg"><option>Erreur de contenu</option><option>Bug de l’application</option><option>Idée d’amélioration</option></select>
    <textarea id="sgt" class="sg" rows="4" maxlength="600" placeholder="Décrivez le problème ou l’idée…"></textarea><p id="sge" class="ko"></p>
    <button class="btn go" onclick="sgSend()">Envoyer le signalement</button> ${sgNote ? `<p class="ok">${AC.esc(sgNote)}</p>` : ''}
-   ${me.rep.length ? `<h3>Mes signalements</h3>${me.rep.slice().reverse().slice(0, 12).map(r => `<div style="margin:4px 0">${r.ok ? '✓ reçu par l’enseignant' : '● en attente d’envoi'} · <b>${AC.esc(r.typ)}</b>${r.q ? ' · Question ' + AC.num(r.q) : ''} : ${AC.esc(r.txt)}</div>`).join('')}` : ''}`;
+   ${me.rep.length ? `<h3>Mes signalements</h3>${me.rep.slice().reverse().slice(0, 12).map(r => `<div style="margin:4px 0">${r.ok ? '✓ reçu par l’enseignant' : '● en attente d’envoi'} · <b>${AC.esc(r.typ)}</b>${r.q ? ' · Question ' + AC.num(r.q) : ''}${r.tn ? ' · Test final, question ' + r.tn : ''} : ${AC.esc(r.txt)}</div>`).join('')}` : ''}`;
 }
 /* ---------- Rappel : contenu de la page associée à la Question ---------- */
 function rapHtml() {

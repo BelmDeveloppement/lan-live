@@ -3185,7 +3185,7 @@ function v19msg(o) {
   }
   if (o.k === 'R') {
     if (G.rep.some(r => r.id === o.id && r.pid === o.pid)) return true;
-    G.rep.push({id:String(o.id).slice(0, 12), pid:o.pid, n:String((G.pl[o.pid] && G.pl[o.pid].n) || o.n || '?').slice(0, 16), typ:String(o.typ || '').slice(0, 40), txt:String(o.txt || '').slice(0, 600), q:String(o.q || '').slice(0, 8), sl:+o.sl || 0, t:+o.t || now(), st:'a', gen:0, src:'joueur'});
+    G.rep.push({id:String(o.id).slice(0, 12), pid:o.pid, n:String((G.pl[o.pid] && G.pl[o.pid].n) || o.n || '?').slice(0, 16), typ:String(o.typ || '').slice(0, 40), txt:String(o.txt || '').slice(0, 600), q:String(o.q || '').slice(0, 8), sl:+o.sl || 0, tb:(Number.isInteger(o.tb) && o.tb >= 0 && SEC.bank && o.tb < SEC.bank.length) ? o.tb : -1, tid:String(o.tid || '').slice(0, 8), tn:+o.tn || 0, ns:o.ns ? 1 : 0, t:+o.t || now(), st:'a', gen:0, src:'joueur'});
     commit(true); return true;
   }
   if (o.k === 'TP') { const T = G.tf; if (T && o.tid === T.id && T.st === 'open' && G.pl[o.pid]) { T.prog[o.pid] = Math.min(+o.n || 0, 999); commit(false); } return true; }
@@ -3224,10 +3224,27 @@ window.closeModal = () => { const m = document.getElementById('modal'); if (m) m
 window.sigModal = () => { const c = G.cur; openModal(`<h2>⚑ Signaler</h2><p class="muted">Concerne : ${c ? '<b>Question ' + AC.num(c.qid) + '</b>' : 'la séance en général'}. Statut à la création : à approuver (revue du backlog en fin de séance, ici seulement).</p><select id="sgy" class="sg"><option>Erreur de contenu</option><option>Bug de l’application</option><option>Idée d’amélioration</option></select><textarea id="sgt" class="sg" rows="4" maxlength="600" placeholder="Décrivez le problème ou l’idée…"></textarea><label><input type="checkbox" id="sgg"> À tous les jeux (généralisable)</label><p><button class="btn go" onclick="sigAdd()">Enregistrer le signalement</button></p>`); };
 const fdate = t => new Date(t).toLocaleString('fr-FR', {dateStyle:'short', timeStyle:'short'});
 function sigRow(r, big) {
-  return `<div class="card" style="padding:10px 14px"><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><span class="tag">${ST[r.st]}</span><b>${AC.esc(r.typ)}</b><span class="muted">${AC.esc(r.n)}${r.src === 'enseignant' ? ' (enseignant)' : ''} · ${r.q ? 'Question ' + AC.num(r.q) + ' · page ' + r.sl : 'général'} · ${fdate(r.t)}</span>${r.gen ? '<span class="tag">À tous les jeux</span>' : ''}</div>
-   <p style="margin:.5em 0;${big ? 'font-size:1.15em' : ''}">${AC.esc(r.txt)}</p>
-   <div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn sm go" onclick="sigSet('${r.id}','ok')">✓ Approuver</button><button class="btn sm alt" onclick="sigSet('${r.id}','ko')">✗ Rejeter</button><button class="btn sm alt" onclick="sigSet('${r.id}','dup')">■ Doublon</button><button class="btn sm alt" onclick="sigSet('${r.id}','a')">● Remettre à approuver</button><label class="muted"><input type="checkbox" ${r.gen ? 'checked' : ''} onchange="sigGen('${r.id}',this.checked)"> À tous les jeux</label></div></div>`;
+  return `<div class="card" style="padding:10px 14px"><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><span class="tag">${ST[r.st]}</span><b>${AC.esc(r.typ)}</b><span class="muted">${AC.esc(r.n)}${r.src === 'enseignant' ? ' (enseignant)' : ''} · ${r.tb >= 0 ? 'Test final · ' + SEC.bank[r.tb].id : r.q ? 'Question ' + AC.num(r.q) + ' · page ' + r.sl : 'général'} · ${fdate(r.t)}</span>${r.ns ? '<span class="tag">■ non vue en cours</span>' : ''}${r.gen ? '<span class="tag">À tous les jeux</span>' : ''}${neuOf(r) ? '<span class="tag">⊘ question neutralisée</span>' : ''}</div>
+   <p style="margin:.5em 0;${big ? 'font-size:1.15em' : ''}">${AC.esc(r.txt)}</p>${sigBank(r)}
+   <div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn sm go" onclick="sigSet('${r.id}','ok')">✓ Approuver</button><button class="btn sm alt" onclick="sigSet('${r.id}','ko')">✗ Rejeter</button><button class="btn sm alt" onclick="sigSet('${r.id}','dup')">■ Doublon</button><button class="btn sm alt" onclick="sigSet('${r.id}','a')">● Remettre à approuver</button><label class="muted"><input type="checkbox" ${r.gen ? 'checked' : ''} onchange="sigGen('${r.id}',this.checked)"> À tous les jeux</label>${sigNeuBtn(r)}</div></div>`;
 }
+/* ---------- test final : question signalée, neutralisation ---------- */
+const neuOf = r => !!(r.tb >= 0 && G.tf && G.tf.neu && G.tf.neu[r.tb]);
+function sigBank(r) {
+  if (!(r.tb >= 0)) return '';
+  const b = SEC.bank[r.tb], nb = G.rep.filter(x => x.tb === r.tb).length;
+  return `<div class="card" style="background:#0d2238;padding:8px 12px"><div class="muted">${SEC.bank[r.tb].id} · thème « ${AC.esc(TH[b.th])} »${r.tn ? ' · vue par l’étudiant en question ' + r.tn + ' / ' + (G.tf ? G.tf.qs.length : 50) : ''} · ${nb} signalement(s) sur cette question</div><b>${AC.esc(b.q)}</b>${b.o.map((o, i) => `<div style="margin:2px 0">${i === b.r ? '✓' : '✗'} ${AC.esc(o)}</div>`).join('')}<div class="muted">${AC.esc(b.e)}</div></div>`;
+}
+function sigNeuBtn(r) {
+  if (!(r.tb >= 0) || !G.tf || !G.tf.qs.includes(r.tb)) return '';
+  return neuOf(r) ? `<button class="btn sm alt" onclick="sigNeu(${r.tb},0)">↺ Rétablir la question dans le calcul</button>` : `<button class="btn sm red" onclick="sigNeu(${r.tb},1,'${r.id}')">⊘ Neutraliser cette question (retirée du calcul des notes)</button>`;
+}
+window.sigNeu = (bi, v, id) => {
+  const T = G.tf; if (!T || !T.qs.includes(bi)) return;
+  if (v && !confirm('Neutraliser cette question ? Elle sera retirée du calcul de TOUTES les notes (la note sur 20 est recalculée sur les questions restantes). Vous pourrez la rétablir.')) return;
+  T.neu = T.neu || {}; if (v) { T.neu[bi] = 1; const r = G.rep.find(x => x.id === id); if (r && r.st === 'a') r.st = 'ok'; } else delete T.neu[bi];
+  ui.note = v ? 'Question neutralisée : notes recalculées.' : 'Question rétablie : notes recalculées.'; commit(true);
+};
 function sigTab() {
   const L = G.rep.slice().sort((a, b) => a.t - b.t), pend = L.filter(r => r.st === 'a'), cnt = k => L.filter(r => r.st === k).length;
   let h = `<div class="card"><h2>Signalements (backlog) · visibles ici seulement</h2><p class="muted">Non anonymes : le pseudo est enregistré. ${L.length} signalement(s) : ${cnt('a')} à approuver · ${cnt('ok')} approuvés · ${cnt('ko')} rejetés · ${cnt('dup')} doublons.</p>
@@ -3238,9 +3255,9 @@ function sigTab() {
   } else h += L.length ? L.slice().reverse().map(r => sigRow(r)).join('') : '<p class="muted">Aucun signalement.</p>';
   return h;
 }
-function sigSheet() { return {name:'Signalements', head:['N°', 'Statut', 'Type', 'Pseudo', 'Source', 'Question', 'Page', 'Date', 'À tous les jeux', 'Description'], widths:[6, 28, 22, 16, 14, 10, 8, 18, 14, 70], rows:G.rep.slice().sort((a, b) => a.t - b.t).map((r, i) => [i + 1, ST[r.st], r.typ, r.n, r.src, r.q ? +AC.num(r.q) : '', r.sl || '', fdate(r.t), r.gen ? '✓ oui' : '– non', r.txt])}; }
+function sigSheet() { return {name:'Signalements', head:['N°', 'Statut', 'Type', 'Pseudo', 'Source', 'Question', 'Page', 'Test final (n° banque)', 'Non vue en cours', 'Énoncé (test final)', 'Neutralisée', 'Date', 'À tous les jeux', 'Description'], widths:[6, 28, 22, 16, 14, 10, 8, 18, 16, 60, 14, 18, 14, 70], rows:G.rep.slice().sort((a, b) => a.t - b.t).map((r, i) => [i + 1, ST[r.st], r.typ, r.n, r.src, r.q ? +AC.num(r.q) : '', r.sl || '', r.tb >= 0 ? SEC.bank[r.tb].id : '', r.ns ? '✓ oui' : '– non', r.tb >= 0 ? SEC.bank[r.tb].q : '', r.tb >= 0 ? (neuOf(r) ? '✓ oui' : '– non') : '', fdate(r.t), r.gen ? '✓ oui' : '– non', r.txt])}; }
 window.exportSig = () => { AC.save(GNUM + '_Signalements_' + ymd() + '.xlsx', AC.xlsx([sigSheet()]), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'); };
-window.copySig = () => { const t = G.rep.filter(r => r.st === 'ok').map(r => `[${r.typ}] ${r.n} · ${r.q ? 'Question ' + AC.num(r.q) + ' · ' : ''}${r.txt}${r.gen ? ' (À tous les jeux)' : ''}`).join('\n'); copyTxt(t || 'Aucun signalement approuvé.'); ui.note = 'Lot approuvé copié dans le presse-papiers.'; render(true); };
+window.copySig = () => { const t = G.rep.filter(r => r.st === 'ok').map(r => `[${r.typ}] ${r.n} · ${r.tb >= 0 ? 'Test final ' + SEC.bank[r.tb].id + ' · ' : ''}${r.q ? 'Question ' + AC.num(r.q) + ' · ' : ''}${r.txt}${r.gen ? ' (À tous les jeux)' : ''}`).join('\n'); copyTxt(t || 'Aucun signalement approuvé.'); ui.note = 'Lot approuvé copié dans le presse-papiers.'; render(true); };
 /* ---------- Correction très détaillée (règle 27) ---------- */
 window.corrDet = qid => {
   const q = AC.q(qid), s = SEC.q[qid], g = AC.grp(q.g), d = s[3] || ['', [], '', ''];
@@ -3282,8 +3299,10 @@ async function tfRecv(o) {
 }
 function tfScore(pid) {
   const T = G.tf, r = T.res[pid]; if (!r) return null;
-  let b = 0, m = 0, s = 0; const det = T.qs.map((bi, i) => { const q = SEC.bank[bi], a = r.a[i]; const ok = a === q.r; if (a === undefined || a === -1 || a === null) { s++; } else if (ok) b++; else m++; return {i, bi, q, a:(a === undefined ? -1 : a), ok}; });
-  return {b, m, s, note:AC.note(b, m), det};
+  let b = 0, m = 0, s = 0, k = 0; const neu = T.neu || {};
+  const det = T.qs.map((bi, i) => { const q = SEC.bank[bi], a = r.a[i]; const ok = a === q.r; if (neu[bi]) { k++; return {i, bi, q, a:(a === undefined ? -1 : a), ok, neu:1}; } if (a === undefined || a === -1 || a === null) { s++; } else if (ok) b++; else m++; return {i, bi, q, a:(a === undefined ? -1 : a), ok, neu:0}; });
+  const nn = T.qs.length - k;
+  return {b, m, s, k, nn, note:k ? (nn > 0 ? Math.max(0, 20 * (b - m / 3) / nn) : 0) : AC.note(b, m), det};
 }
 function tfPub() {
   const T = G.tf; if (!T) return null;
@@ -3303,7 +3322,8 @@ function tfTab() {
   let h = `<div class="card"><h2>Test final · 50 questions tirées d’une banque de ${SEC.bank ? SEC.bank.length : 0}</h2><p class="muted">Le PowerPoint l’ouvre (page « Test final · règles », étiquette TEST) et le clôt (page « résultats », étiquette TEST:c). Boutons de secours ci-dessous. Les noms ne sont jamais envoyés aux écrans joueurs ni projetés ; les réponses sont chiffrées pour cette tour seulement et conservées dans ce navigateur.</p>
    <div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn sm go" ${T && T.st === 'open' ? 'disabled' : ''} onclick="tfStartW()">${T ? '↻ Rouvrir le test' : '▶ Ouvrir le test'}</button><button class="btn sm red" ${T && T.st === 'open' ? '' : 'disabled'} onclick="tfCloseW()">■ Clore le test</button><button class="btn sm alt" ${T ? '' : 'disabled'} onclick="window.exportPack()">Exporter les résultats (ZIP .xlsx)</button></div></div>`;
   if (!T) return h;
-  const R = tfRows();
+  const R = tfRows(), NE = Object.keys(T.neu || {}).map(Number);
+  h += `<div class="card"><h2>Questions neutralisées : ${NE.length}</h2>${NE.length ? `<p class="muted">Retirées du calcul de toutes les notes ; la note sur 20 est recalculée sur ${T.qs.length - NE.length} questions.</p>` + NE.map(bi => `<div style="margin:4px 0">⊘ <b>${SEC.bank[bi].id}</b> ${AC.esc(SEC.bank[bi].q)} <button class="btn sm alt" onclick="sigNeu(${bi},0)">↺ Rétablir</button></div>`).join('') : '<p class="muted">Aucune. Pour neutraliser une question (par exemple non vue en cours), ouvrez l’onglet Signalements : le bouton « Neutraliser » figure sur le signalement concerné.</p>'}</div>`;
   h += `<div class="card"><h2>Avancement · ${R.done.length} / ${R.pl.length} terminés</h2><table>${R.pl.map(x => `<tr><td>${AC.av(G.pl[x.pid].av === undefined ? AC.hnum(x.pid) % AC.AV.length : G.pl[x.pid].av)} ${AC.esc(x.n)}</td><td>${T.res[x.pid] ? '<b class="ok">✓ terminé</b>' : '● en cours (' + (T.prog[x.pid] || 0) + ' / ' + T.qs.length + ' questions traitées)'}</td></tr>`).join('')}</table></div>`;
   if (R.sc.length) { const mo = R.sc.reduce((a, x) => a + x.note, 0) / R.sc.length;
     h += `<div class="card"><h2>Résultats (visibles de vous seul)</h2><p class="muted">Moyenne ${AC.n1(mo)} / 20 · seuil de réussite ${AC.SEUIL} / 20</p><table><tr><th>Rang</th><th>Nom</th><th>Pseudo</th><th>Note /20</th><th>Bonnes</th><th>Mauvaises</th><th>Sans réponse</th><th>Résultat</th></tr>${R.sc.map((x, i) => `<tr><td>${i + 1}</td><td>${AC.esc(x.r.nom + ' ' + x.r.pre)}</td><td>${AC.esc(x.n)}</td><td><b>${AC.n1(x.note)}</b></td><td>${x.b}</td><td>${x.m}</td><td>${x.s}</td><td>${x.note >= AC.SEUIL ? '<b class="ok">✓ Réussi</b>' : '<b class="ko">✗ Échec</b>'}</td></tr>`).join('')}</table></div>`; }
@@ -3322,14 +3342,14 @@ window.exportPack = () => {
   }
   if (G.tf && Object.keys(G.tf.res).length) {
     const T = G.tf, Rw = tfRows(), sc = Rw.sc, n = sc.length, notes = sc.map(x => x.note), moy = notes.reduce((a, b) => a + b, 0) / n, srt = notes.slice().sort((a, b) => a - b), med = n % 2 ? srt[(n - 1) / 2] : (srt[n / 2 - 1] + srt[n / 2]) / 2, reus = notes.filter(x => x >= AC.SEUIL).length;
-    const bt = TH.map((t, th) => { let ok = 0, tot = 0; sc.forEach(x => x.det.forEach(q => { if (q.q.th === th) { tot++; if (q.ok) ok++; } })); return [t, tot, ok, tot ? Math.round(1000 * ok / tot) / 10 : 0]; });
+    const bt = TH.map((t, th) => { let ok = 0, tot = 0; sc.forEach(x => x.det.forEach(q => { if (q.q.th === th && !q.neu) { tot++; if (q.ok) ok++; } })); return [t, tot, ok, tot ? Math.round(1000 * ok / tot) / 10 : 0]; });
     files.push({name:P + 'Test-final_Synthese_classe.xlsx', data:AC.xlsx([
-      {name:'Synthèse', head:['Indicateur', 'Valeur'], widths:[44, 26], filter:false, rows:[['Jeu', GNUM + ' · LAN Live · ' + GSUJ.replace(/-/g, ' ')], ['Date', d], ['Étudiants ayant validé le test', n + ' / ' + Rw.pl.length], ['Moyenne de la classe /20', +AC.n1(moy).replace(',', '.')], ['Médiane /20', +AC.n1(med).replace(',', '.')], ['Note minimale /20', +AC.n1(srt[0]).replace(',', '.')], ['Note maximale /20', +AC.n1(srt[n - 1]).replace(',', '.')], ['Réussite (seuil ' + AC.SEUIL + ' / 20)', reus + ' / ' + n + ' · ' + Math.round(100 * reus / n) + ' %'], ['Barème', 'bonne +1 · mauvaise −1/3 · « Je ne sais pas » 0 · note = 0,4 × (bonnes − mauvaises ÷ 3), plancher 0']], num:[1]},
+      {name:'Synthèse', head:['Indicateur', 'Valeur'], widths:[44, 26], filter:false, rows:[['Jeu', GNUM + ' · LAN Live · ' + GSUJ.replace(/-/g, ' ')], ['Date', d], ['Étudiants ayant validé le test', n + ' / ' + Rw.pl.length], ['Moyenne de la classe /20', +AC.n1(moy).replace(',', '.')], ['Médiane /20', +AC.n1(med).replace(',', '.')], ['Note minimale /20', +AC.n1(srt[0]).replace(',', '.')], ['Note maximale /20', +AC.n1(srt[n - 1]).replace(',', '.')], ['Réussite (seuil ' + AC.SEUIL + ' / 20)', reus + ' / ' + n + ' · ' + Math.round(100 * reus / n) + ' %'], ['Questions neutralisées', Object.keys(T.neu || {}).length ? Object.keys(T.neu).length + ' (' + Object.keys(T.neu).map(bi => SEC.bank[bi].id).join(', ') + ') · notes calculées sur ' + (T.qs.length - Object.keys(T.neu).length) + ' questions' : 'aucune'], ['Barème', 'bonne +1 · mauvaise −1/3 · « Je ne sais pas » 0 · note = 0,4 × (bonnes − mauvaises ÷ 3), plancher 0 (avec question neutralisée : 20 × (bonnes − mauvaises ÷ 3) ÷ questions restantes)']], num:[1]},
       {name:'Par thème', head:['Thème', 'Réponses données', 'Bonnes réponses', 'Taux de réussite (%)'], widths:[40, 18, 18, 22], num:[3], rows:bt}])});
     files.push({name:P + 'Test-final_Classement.xlsx', data:AC.xlsx([{name:'Classement', head:['Rang', 'Nom', 'Prénom', 'Pseudo', 'Note /20', 'Bonnes', 'Mauvaises', 'Sans réponse', 'Résultat'], widths:[8, 20, 20, 18, 11, 9, 11, 14, 14], num:[4], rows:sc.map((x, i) => [i + 1, x.r.nom, x.r.pre, x.n, Math.round(x.note * 10) / 10, x.b, x.m, x.s, verdict(x.note)])}])});
     sc.forEach(x => files.push({name:'Detail_etudiants/' + P + 'Detail_' + fnSafe(x.r.nom + '-' + x.r.pre) + '.xlsx', data:AC.xlsx([
-      {name:'Résumé', head:['Indicateur', 'Valeur'], widths:[30, 40], filter:false, num:[1], rows:[['Nom Prénom', x.r.nom + ' ' + x.r.pre], ['Pseudo', x.n], ['Note /20', Math.round(x.note * 10) / 10], ['Bonnes / mauvaises / sans réponse', x.b + ' / ' + x.m + ' / ' + x.s], ['Résultat', verdict(x.note)]]},
-      {name:'Détail', head:['N°', 'Thème', 'Question', 'Votre réponse', 'Bonne réponse', 'Résultat', 'Points', 'Explication'], widths:[6, 28, 60, 40, 40, 14, 9, 70], num:[6], rows:x.det.map((q, i) => [i + 1, TH[q.q.th], q.q.q, q.a === -1 ? '— (Je ne sais pas)' : q.q.o[q.a], q.q.o[q.q.r], q.a === -1 ? '– sans réponse' : q.ok ? '✓ juste' : '✗ faux', q.a === -1 ? 0 : q.ok ? 1 : -0.3333, q.q.e])}])}));
+      {name:'Résumé', head:['Indicateur', 'Valeur'], widths:[30, 40], filter:false, num:[1], rows:[['Nom Prénom', x.r.nom + ' ' + x.r.pre], ['Pseudo', x.n], ['Note /20', Math.round(x.note * 10) / 10], ['Bonnes / mauvaises / sans réponse', x.b + ' / ' + x.m + ' / ' + x.s], ['Questions neutralisées (non comptées)', x.k ? x.k + ' · note sur ' + x.nn + ' questions' : 'aucune'], ['Résultat', verdict(x.note)]]},
+      {name:'Détail', head:['N°', 'Thème', 'Question', 'Votre réponse', 'Bonne réponse', 'Résultat', 'Points', 'Explication'], widths:[6, 28, 60, 40, 40, 14, 9, 70], num:[6], rows:x.det.map((q, i) => [i + 1, TH[q.q.th], q.q.q, q.a === -1 ? '— (Je ne sais pas)' : q.q.o[q.a], q.q.o[q.q.r], q.neu ? '⊘ neutralisée (non comptée)' : q.a === -1 ? '– sans réponse' : q.ok ? '✓ juste' : '✗ faux', q.neu || q.a === -1 ? 0 : q.ok ? 1 : -0.3333, q.q.e])}])}));
     T.exported = true; save();
   }
   if (G.rep.length) files.push({name:P + 'Signalements.xlsx', data:AC.xlsx([sigSheet()])});

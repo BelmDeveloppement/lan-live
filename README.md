@@ -33,3 +33,6 @@ Publier avec GitHub Pages (branche main, racine).
 
 ## v19.1 (12/12/2026)
 Banque de 600 questions rééquilibrée : la bonne réponse n'est plus repérable par sa longueur (28 % des cas contre 81 %), plus de précision entre parenthèses réservée à la bonne réponse, mots absolus répartis, répartition A/B/C/D 26/26/24/24 %.
+
+## v19.2 (13/12/2026)
+Signaler pendant le test final : le signalement reprend l'identifiant de la question de la banque (et sa position chez l'étudiant) ; case « Cette notion n'a pas été vue en cours » (type « Question non vue en cours ») ; dans la tour de contrôle, la question signalée est affichée avec sa bonne réponse et son explication, et le bouton « Neutraliser cette question » la retire du calcul de toutes les notes (note sur 20 recalculée sur les questions restantes, rétablissement possible, exports mis à jour : colonnes dédiées dans Signalements.xlsx, mention « neutralisée » dans les détails et la synthèse).
