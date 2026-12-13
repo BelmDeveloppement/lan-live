@@ -2695,6 +2695,45 @@ window.doUnlock = async () => {
 };
 
 /* ---------- état ---------- */
+/* Charger après : const AC = {}; et AC.rid (transport/relais.js). */
+
+// Crée l'état d'une séance. Génération = horodatage de création : les inscriptions
+// d'une génération antérieure sont ignorées (voir inscriptions.js).
+AC.creerSeance = function (o) {
+  const fixed = o.fixed === undefined ? !o.test : o.fixed;   // vraie séance : adresse joueur fixe (celle du PowerPoint)
+  const t = o.now, sec = Math.floor(t / 1000);
+  return {
+    gen: t, reports: [], v: sec, kseq: sec, rescue: !!o.test, test: !!o.test,
+    sid: (o.sidBase || '') + (fixed ? '' : o.rid(6)),
+    relay: o.rl || o.relayDefaut, pl: {}, cur: null, played: {}, qdone: {}, auto: 'direct',
+    pend: null, slideSeen: 0, lastSlide: null, ended: false, autoRev: false, t0: t
+  };
+};
+
+// « Nouvelle partie » : remet à zéro joueurs, points et Questions jouées, et change la génération.
+// Les signalements sont conservés. Modifie G et le renvoie.
+AC.remettreAZero = function (G, now) {
+  G.T = null; G.pl = {}; G.cur = null; G.played = {}; G.qdone = {}; G.ended = false; G.pend = null; G.lastSlide = null; G.gen = now;
+  return G;
+};
+/* Charger après : const AC = {}; et les constantes de regles.js (BASE, SPEED, STREAK, STREAKMAX, LATE, GRACE). */
+
+// Question à une réponse. ms : délai de réponse ; dur : durée du chrono (s) ;
+// serie : bonnes réponses consécutives avant celle-ci ; mult : 2 pour la question finale.
+// Réponse tardive (après le chrono + tolérance) : moitié des points de base, sans bonus ; la série continue.
+AC.gainUneReponse = function (ms, dur, serie, mult) {
+  const late = ms > dur * 1000 + AC.GRACE;
+  const base = late ? Math.round(AC.BASE * AC.LATE) : AC.BASE;
+  const speed = late ? 0 : Math.round(AC.SPEED * Math.max(0, 1 - ms / (dur * 1000)));
+  const st = late ? 0 : AC.STREAK * Math.min(serie, AC.STREAKMAX);
+  return {late: late, base: base, speed: speed, st: st, gain: (base + speed + st) * mult};
+};
+
+// Question à plusieurs réponses : un point par réponse exacte (BASE par bonne réponse), tardive = moitié.
+AC.gainPlusieursReponses = function (nOK, ms, dur, mult) {
+  const late = ms > dur * 1000 + AC.GRACE;
+  return {late: late, gain: Math.round(nOK * AC.BASE * (late ? AC.LATE : 1)) * mult};
+};
 function newGame(test, rl, fixed) {
   if (fixed === undefined) fixed = !test;   // vraie séance : adresse joueur fixe (celle du PowerPoint)
   G = {v:Math.floor(now() / 1000), kseq:Math.floor(now() / 1000), rescue:!!test, test:!!test, sid:(AC.PUB.sid || '') + (fixed ? '' : AC.rid(6)), relay:rl || AC.DEFAULT_RELAY, pl:{}, cur:null, played:{}, qdone:{}, auto:'direct', pend:null, slideSeen:0, lastSlide:null, ended:false, autoRev:false, t0:now()};
@@ -2726,7 +2765,7 @@ const nPl = () => Object.keys(G.pl).length;
 
 function buildPub() {
   const c = G.cur, R = AC.rankList(G.pl);
-  const P = {v:G.v, test:!!G.test, now:now(), end:!!G.ended, np:R.length, lb:R.slice(0, 10).map(x => [x.n, x.pts, Math.round(x.tt / 100) / 10, x.ok]), me:{}};
+  const P = {v:G.v, test:!!G.test, now:now(), end:!!G.ended, np:R.length, lb:R.slice(0, 10).map(x => [x.n, x.pts, Math.round(x.tt / 100) / 10, x.ok, x.av || '']), me:{}, gen:G.gen || 0, rk:(G.reports || []).slice(-300).map(r => r.id)};
   R.forEach((x, i) => { P.me[x.pid] = [i + 1, x.pts]; });
   v19pub(P, R);
   if (c) {
@@ -2747,18 +2786,67 @@ function buildPub() {
 }
 
 /* ---------- messages des joueurs ---------- */
-function uniqName(n, pid) {
+/* Charger après : const AC = {}; et les constantes de regles.js. */
+
+// Nom affiché unique : ajoute « 2 », « 3 »… si le nom est déjà pris par un autre joueur.
+AC.uniqName = function (G, n, pid) {
   let m = n, k = 2; const used = () => Object.keys(G.pl).some(p => p !== pid && G.pl[p].n.toLowerCase() === m.toLowerCase());
   while (used()) m = n + ' ' + k++; return m;
-}
+};
+
+// Traite un message « J » (inscription) reçu du relais. Modifie G.pl. Renvoie {ch, imm} :
+//  ch  : l'état a changé (à enregistrer) ; imm : publier tout de suite.
+// Une inscription sans génération, ou d'une génération antérieure à la séance, est ignorée
+// (le relais rejoue l'historique de la salle pendant 24 h).
+/* Charger après : const AC = {}; et les constantes de regles.js. */
+
+// Nom affiché unique : ajoute « 2 », « 3 »… si le nom est déjà pris par un autre joueur.
+AC.uniqName = function (G, n, pid) {
+  let m = n, k = 2; const used = () => Object.keys(G.pl).some(p => p !== pid && G.pl[p].n.toLowerCase() === m.toLowerCase());
+  while (used()) m = n + ' ' + k++; return m;
+};
+
+// Traite un message « J » (inscription) reçu du relais. Modifie G.pl. Renvoie {ch, imm} :
+//  ch  : l'état a changé (à enregistrer) ; imm : publier tout de suite.
+// Une inscription sans génération, ou d'une génération antérieure à la séance, est ignorée
+// (le relais rejoue l'historique de la salle pendant 24 h).
+AC.inscrire = function (G, o, opts) {
+  const aucun = {ch: false, imm: false};
+  if (!o || o.k !== 'J' || !o.pid) return aucun;
+  if (!o.g || (G.gen && o.g !== G.gen)) return aucun;
+  const n = String(o.n || '?').trim().slice(0, 16) || '?';
+  const av = String(o.av || '').slice(0, 4);
+  const P = G.pl[o.pid];
+  if (!P) {
+    // reprise sur un autre appareil (cochée « Je reprends ma partie ») : même joueur, pas compté deux fois
+    const old = o.re ? Object.keys(G.pl).find(p => p !== o.pid && G.pl[p].n.toLowerCase() === n.toLowerCase()) : null;
+    if (old) {
+      G.pl[o.pid] = G.pl[old]; delete G.pl[old];
+      if (G.T && G.T.res && G.T.res[old]) { G.T.res[o.pid] = G.T.res[old]; delete G.T.res[old]; }
+      const c = G.cur;
+      if (c) {
+        if (c.ans && c.ans[old]) { c.ans[o.pid] = c.ans[old]; delete c.ans[old]; }
+        if (c.res && c.res[old]) { c.res[o.pid] = c.res[old]; delete c.res[old]; }
+      }
+      if (av) G.pl[o.pid].av = av;
+      return {ch: true, imm: true};
+    }
+    if (Object.keys(G.pl).length >= (opts.max || 40)) return aucun;
+    G.pl[o.pid] = {n: AC.uniqName(G, n, o.pid), av: av, pts: 0, tt: 0, ok: 0, streak: 0, res: {}, j: opts.now};
+    return {ch: true, imm: true};
+  }
+  if (P.n.replace(/ \d+$/, '') !== n) { P.n = AC.uniqName(G, n, o.pid); return {ch: true, imm: true}; }
+  if (av && P.av !== av) { P.av = av; return {ch: true, imm: false}; }
+  return aucun;
+};
+const uniqName = (n, pid) => AC.uniqName(G, n, pid);
 function onMsg(o) {
   if (!o || !o.k || !o.pid) return;
+  if (o.k === 'J' && (!o.g || (G.gen && o.g !== G.gen))) return;
   ensure(); if (G.al[o.pid]) o.pid = G.al[o.pid]; if (v19msg(o)) return;
   let ch = false, imm = false;
   if (o.k === 'J') {
-    const n = String(o.n || '?').trim().slice(0, 16) || '?'; const P = G.pl[o.pid];
-    if (!P) { if (nPl() >= 40) return; G.pl[o.pid] = {n:uniqName(n, o.pid), pts:0, tt:0, ok:0, streak:0, res:{}, j:now()}; ch = true; imm = true; }
-    else if (P.n.replace(/ \d+$/, '') !== n) { P.n = uniqName(n, o.pid); ch = true; imm = true; }
+    const r = AC.inscrire(G, o, {now: now(), max: 40}); ch = r.ch; imm = r.imm;
   } else if (o.k === 'A') {
     const c = G.cur, P = G.pl[o.pid], a = +o.a;
     if (!P || !c || c.st !== 'open' || o.q !== c.qid || o.ik !== c.k || c.ans[o.pid] || !(a >= 0 && a < 4)) return;
@@ -2819,6 +2907,8 @@ function syncAge() {
   const sec = Math.max(0, Math.round((now() - G.slideSeen) / 1000));
   return (G.lastSlide && G.lastSlide.n ? 'diapo ' + G.lastSlide.n + ' / ' + AC.PUB.total : 'aucune diapo reçue') + ' · dernier signal il y a ' + (sec < 90 ? sec + ' s' : Math.round(sec / 60) + ' min');
 }
+// compteur « dernier signal » rafraîchi chaque seconde (sinon il reste figé à la dernière mise à jour de la page)
+setInterval(() => document.querySelectorAll('.syncAge').forEach(e => { e.textContent = syncAge(); }), 1000);
 function beep() { try { const c = new (window.AudioContext || window.webkitAudioContext)(), o = c.createOscillator(), g = c.createGain(); o.connect(g); g.connect(c.destination); o.frequency.value = 880; g.gain.value = .15; o.start(); setTimeout(() => { o.stop(); c.close(); }, 700); } catch (e) {} }
 setInterval(() => {
   try { document.querySelectorAll('.syncAge').forEach(e => { e.textContent = syncAge(); }); } catch (e) {}
@@ -2902,9 +2992,7 @@ function reveal() {
   Object.keys(G.pl).forEach(pid => {
     const P = G.pl[pid], a = c.ans[pid];
     if (a && a.a === rep) {
-      const late = a.ms > c.dur * 1000 + AC.GRACE;                       // réponse après le chrono : moitié des points de base, sans bonus ; la série continue
-      const base = late ? Math.round(AC.BASE * AC.LATE) : AC.BASE;
-      const speed = late ? 0 : Math.round(AC.SPEED * Math.max(0, 1 - a.ms / (c.dur * 1000))), st = late ? 0 : AC.STREAK * Math.min(P.streak, AC.STREAKMAX), gain = (base + speed + st) * mult;
+      const gp = AC.gainUneReponse(a.ms, c.dur, P.streak, mult), late = gp.late, base = gp.base, speed = gp.speed, st = gp.st, gain = gp.gain;
       P.pts += gain; P.tt += a.ms; P.ok++; P.streak++;
       c.res[pid] = [a.a, gain, 1, base, speed, st, mult, rk0[pid], late ? 1 : 0]; P.res[c.qid] = {a:a.a, ms:a.ms, g:gain, ok:1, late:late ? 1 : 0};
     } else { P.streak = 0; c.res[pid] = [a ? a.a : -1, 0, 0, 0, 0, 0, mult, rk0[pid]]; P.res[c.qid] = {a:a ? a.a : -1, ms:a ? a.ms : null, g:0, ok:0}; }
@@ -2991,10 +3079,10 @@ function dl(name, text) { const b = new Blob(['﻿' + text], {type:'text/csv;cha
 const cs = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
 function exportCSV() {
   const R = AC.rankList(G.pl), d = new Date().toISOString().slice(0, 10);
-  dl('LANLive_classement_' + d + '.csv', ['Rang;Pseudo;Points;Bonnes réponses;Temps cumulé des bonnes (s);Questions répondues'].concat(R.map((x, i) => [i + 1, cs(x.n), x.pts, x.ok, (x.tt / 1000).toFixed(1).replace('.', ','), Object.keys(x.res).filter(q => x.res[q].a >= 0 || (x.res[q].w && x.res[q].w.length)).length].join(';'))).join('\r\n'));
+  dl('25_classement_' + d + '.csv', ['Rang;Pseudo;Points;Bonnes réponses;Temps cumulé des bonnes (s);Questions répondues'].concat(R.map((x, i) => [i + 1, cs(x.n), x.pts, x.ok, (x.tt / 1000).toFixed(1).replace('.', ','), Object.keys(x.res).filter(q => x.res[q].a >= 0 || (x.res[q].w && x.res[q].w.length)).length].join(';'))).join('\r\n'));
   const L = ['Pseudo;Question;Groupe;Réponse choisie;Bonne réponse;Correct;Temps (s);Points'];
   R.forEach(x => Object.keys(x.res).sort().forEach(q => { const r = x.res[q], qq = AC.q(q); L.push([cs(x.n), AC.num(q), cs(grpOf(qq.g).titre), qq.type === 'cloud' ? cs((r.w || []).join(', ') || '—') : (r.a >= 0 ? AC.LET[r.a] : '—'), qq.type === 'cloud' ? cs('(nuage de mots)') : AC.LET[SEC.q[q][0]], r.ok ? 'oui' : 'non', r.ms == null ? '' : (r.ms / 1000).toFixed(1).replace('.', ','), r.g].join(';')); }));
-  setTimeout(() => dl('LANLive_detail_' + d + '.csv', L.join('\r\n')), 400);
+  setTimeout(() => dl('25_detail_' + d + '.csv', L.join('\r\n')), 400);
 }
 
 /* ---------- liens ---------- */
@@ -3139,13 +3227,83 @@ function rankTab() {
   const R = AC.rankList(G.pl);
   return `<div class="card"><h2>Classement complet</h2><p class="muted">Points, puis en cas d’égalité : le temps cumulé le plus court sur les bonnes réponses.</p>${lbTable(R, '')}</div>`;
 }
+
+/* ---------- jeu 25 : Questions à plusieurs réponses, sondage, signalements, nouvelle partie ---------- */
+const isMulti = qid => AC.q(qid).type === 'multi';
+function multiPanel(c, q) {
+  const rep = SEC.q[c.qid][0], ex = SEC.q[c.qid][1], cnt = q.items.map(() => [0, 0, 0, 0]);
+  Object.keys(c.ans).forEach(p => { const a = c.ans[p].a; if (Array.isArray(a)) a.forEach((x, i) => { if (x >= 0) cnt[i][x]++; }); });
+  return q.items.map((it, ii) => `<div class="card" style="margin:6px 0;padding:8px 12px"><b>${ii + 1}. ${AC.esc(it.t)}</b>${it.o.map((o, i) => `<div class="opt" style="--oc:${AC.LCOL[i]};cursor:default;margin:4px 0;padding:6px 10px;${i === rep[ii] ? 'border-color:#56B4E9' : ''}"><span class="lt">${AC.LET[i]}</span><span style="flex:1">${AC.esc(o)} ${i === rep[ii] ? '<b class="ok">✔ bonne réponse</b>' : ''}</span><b class="mono">${cnt[ii][i]}</b></div>`).join('')}<div class="muted">${AC.esc(ex[ii])}</div></div>`).join('');
+}
+function revealMulti(c, q) {
+  const rep = SEC.q[c.qid][0], mult = q.final ? 2 : 1, R0 = AC.rankList(G.pl), rk0 = {}; R0.forEach((x, i) => rk0[x.pid] = i + 1);
+  c.res = {};
+  Object.keys(G.pl).forEach(pid => {
+    const P = G.pl[pid], a = c.ans[pid];
+    if (!a) { P.streak = 0; c.res[pid] = [rep.map(() => -1), 0, 0, 0, 0, 0, mult, rk0[pid], 0, 0]; P.res[c.qid] = {a:null, ms:null, g:0, ok:0, n:rep.length}; return; }
+    const nOK = a.a.reduce((t, x, i) => t + (x === rep[i] ? 1 : 0), 0);
+    const gp2 = AC.gainPlusieursReponses(nOK, a.ms, c.dur, mult), gain = gp2.gain, late = gp2.late;
+    P.pts += gain; P.ok += nOK; if (nOK) P.tt += a.ms; P.streak = nOK === rep.length ? P.streak + 1 : 0;
+    c.res[pid] = [a.a, gain, nOK === rep.length ? 1 : 0, gain / mult, 0, 0, mult, rk0[pid], late ? 1 : 0, nOK];
+    P.res[c.qid] = {a:a.a, ms:a.ms, g:gain, ok:nOK, n:rep.length, late:late ? 1 : 0};
+  });
+  c.st = 'rev'; G.qdone[c.qid] = true; commit(true);
+}
+function revealSondage(c) {
+  const R0 = AC.rankList(G.pl), rk0 = {}; R0.forEach((x, i) => rk0[x.pid] = i + 1);
+  c.res = {};
+  Object.keys(G.pl).forEach(pid => { const P = G.pl[pid], a = c.ans[pid]; c.res[pid] = [a ? a.a : -1, 0, 0, 0, 0, 0, 1, rk0[pid], 0]; P.res[c.qid] = {a:a ? a.a : -1, ms:a ? a.ms : null, g:0, ok:0, so:1}; });
+  c.st = 'rev'; G.qdone[c.qid] = true; commit(true);
+}
+const ansTxt = (qq, r) => qq.type === 'multi' ? (Array.isArray(r.a) ? r.a.map(x => x >= 0 ? AC.LET[x] : '—').join('') : '—') : qq.type === 'cloud' ? cs((r.w || []).join(', ') || '—') : (r.a >= 0 ? AC.LET[r.a] : '—');
+const keyTxt = (qq, q) => qq.type === 'multi' ? SEC.q[q][0].map(x => AC.LET[x]).join('') : qq.type === 'cloud' ? cs('(nuage de mots)') : qq.sondage ? '(sondage)' : AC.LET[SEC.q[q][0]];
+window.toggleDet = qid => { ui.det = ui.det || {}; ui.det[qid] = !ui.det[qid]; render(true); };
+function detBtn(qid) {
+  const on = ui.det && ui.det[qid], L = SEC.q[qid][4] || [];
+  return `<p style="margin:8px 0 0"><button class="btn alt sm" onclick="window.toggleDet('${qid}')">${on ? '▲ Masquer' : '📘 Afficher'} la correction très détaillée (enseignant)</button></p>${on ? `<div class="card" style="background:#0a1a30;margin-top:6px">${L.map(x => `<p style="margin:.35em 0">${AC.esc(x)}</p>`).join('')}</div>` : ''}`;
+}
+window.nouvellePartie = () => {
+  if (G.T && Object.keys(G.T.res).length && !(G.T.exp && G.T.exp >= G.T.last)) {
+    if (!confirm('⚠ Les résultats du test final ne sont PAS exportés (ou ont changé depuis le dernier export). OK = les effacer définitivement. Annuler = revenir pour exporter (onglet Test final).')) { tab = 'test'; scheduleRender(); return; }
+  }
+  if (!confirm('NOUVELLE PARTIE : remet tout à zéro (joueurs, points, Questions jouées, écran projeté et écrans des joueurs). Les signalements sont conservés (exportez-les avant si besoin). Continuer ?')) return;
+  G = AC.remettreAZero(G, now());
+  ui.note = 'Nouvelle partie : tout est remis à zéro. Les joueurs reviennent à l’écran de saisie, pseudo et avatar pré-remplis.'; tab = 'pilot'; commit(true);
+};
+const RST = {a:'● à approuver par l’enseignant', ok:'✓ approuvé', ko:'✗ rejeté'};
+function signTab() {
+  const L = G.reports || [], nA = L.filter(r => r.st === 'à approuver').length;
+  let h = `<div class="card"><h2>Revue de backlog des signalements</h2><p class="muted">Signalements non anonymes, statut initial « à approuver par l’enseignant ». Faites la revue en fin de séance : approuvez ou rejetez chaque signalement, puis exportez. ${nA} à approuver sur ${L.length}.</p>
+   <button class="btn alt sm" onclick="window.exportReports()">Exporter la revue (CSV)</button> <button class="btn alt sm" onclick="window.addReport()">+ Signaler (enseignant)</button></div>`;
+  if (!L.length) return h + '<p class="muted">Aucun signalement pour le moment.</p>';
+  L.slice().reverse().forEach(r => {
+    const sym = r.st === 'approuvé' ? '✓ approuvé' : r.st === 'rejeté' ? '✗ rejeté' : '● à approuver par l’enseignant';
+    h += `<div class="card" style="padding:10px 14px"><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><span class="tag">${sym}</span><span class="tag">${r.qid ? 'Question ' + AC.num(r.qid) + ' · page ' + r.page : 'général'}</span><span class="tag">${AC.esc(r.type)}</span><span class="muted">${AC.avHtml((G.pl[r.pid] || {}).av)} ${AC.esc(r.n)} (${r.from})</span><span style="flex:1"></span>
+      <button class="btn alt sm" onclick="window.setReport('${r.id}','approuvé')">✓ Approuver</button><button class="btn alt sm" onclick="window.setReport('${r.id}','rejeté')">✗ Rejeter</button><button class="btn alt sm" onclick="window.setReport('${r.id}','à approuver')">↺</button></div><p style="margin:.5em 0 0">${AC.esc(r.txt)}</p></div>`;
+  });
+  return h;
+}
+window.setReport = (id, st) => { const r = (G.reports || []).find(x => x.id === id); if (r) { r.st = st; commit(false); } };
+window.addReport = () => {
+  const txt = prompt('Signalement (enseignant) : décrivez le problème'); if (!txt) return;
+  const c = G.cur, q = c && AC.q(c.qid); G.reports = G.reports || [];
+  G.reports.push({id:'t' + AC.rid(8), pid:null, n:'Enseignant', qid:c ? c.qid : '', page:q ? q.sl : 0, type:'Remarque enseignant', txt:txt.slice(0, 500), ts:now(), from:'enseignant', st:'à approuver'}); commit(false);
+};
+window.exportReports = () => {
+  const d = new Date().toISOString().slice(0, 10);
+  dl('25_signalements_' + d + '.csv', ['Statut;Date;Auteur;Origine;Question;Page;Type;Texte'].concat((G.reports || []).map(r => [cs(r.st), new Date(r.ts).toLocaleString('fr-FR'), cs(r.n), r.from, r.qid ? AC.num(r.qid) : '', r.page || '', cs(r.type), cs(r.txt)].join(';'))).join('\r\n'));
+};
 function corrTab() {
-  let h = `<p class="muted">Corrigés détaillés (visibles seulement ici, avec votre code). Bonne réponse en vert.</p>`, chap = '';
+  let h = `<p class="muted">Corrigés très détaillés (visibles seulement ici, avec votre code). Bonne réponse marquée ✔.</p>`, chap = '';
   AC.PUB.groups.forEach(g => {
     if (g.chap !== chap) { chap = g.chap; h += `<h2 style="margin-top:14px;color:#29D3FF">${AC.esc(chap)}</h2>`; }
-    h += `<div class="card"><b>${AC.esc(g.titre)}</b> <span class="muted">(questions ${AC.num(g.qs[0])}–${AC.num(g.qs[g.qs.length - 1])})</span>` + g.qs.map(qid => { const q = AC.q(qid), s = SEC.q[qid];
-      return `<div style="margin:10px 0;padding-top:8px;border-top:1px solid #1F3556"><b>${AC.esc(q.txt)}</b> <span class="tag">Question ${AC.num(qid)} · diapo ${q.sl} / ${AC.PUB.total} · ${q.t} s${q.final ? ' · ×2' : ''}</span>${q.ctx ? `<pre class="ctx">${AC.esc(q.ctx)}</pre>` : ''}
-       ${q.type === 'cloud' ? (s[2] || []).map(e => `<div style="margin:2px 0;color:#56B4E9;font-weight:700">✓ ${AC.esc(e[0])} <span style="font-weight:400;color:#C9D8F2">: ${AC.esc(e[1])} (synonymes acceptés : ${AC.esc(e[2].join(', '))})</span></div>`).join('') : ''}${q.opts.map((o, i) => `<div style="margin:2px 0;${i === s[0] ? 'color:#56B4E9;font-weight:700' : 'color:#C9D8F2'}">${AC.LET[i]}. ${AC.esc(o)}${i === s[0] ? ' ✔' : ''}</div>`).join('')}<p class="muted">${AC.esc(s[1])}</p>${detHtml(s[3], true)}</div>`; }).join('') + '</div>';
+    g.qs.forEach(qid => {
+      const q = AC.q(qid), s = SEC.q[qid];
+      h += `<div class="card"><b>Question ${AC.num(qid)} · page ${q.sl}</b> <span class="tag">${q.type === 'multi' ? q.items.length + ' réponses' : q.sondage ? 'sondage' : '1 réponse'} · ${q.t} s</span><p style="margin:.5em 0"><b>${AC.esc(q.txt)}</b></p>`;
+      if (q.type === 'multi') h += q.items.map((it, ii) => `<div style="margin:6px 0"><b>${ii + 1}. ${AC.esc(it.t)}</b>${it.o.map((o, i) => `<div style="margin:2px 0 2px 10px;${i === s[0][ii] ? 'color:#56B4E9;font-weight:700' : 'color:#C9D8F2'}">${AC.LET[i]}. ${AC.esc(o)}${i === s[0][ii] ? ' ✔' : ''}</div>`).join('')}<div class="muted" style="margin-left:10px">${AC.esc(s[1][ii])}</div></div>`).join('');
+      else h += q.opts.map((o, i) => `<div style="margin:2px 0;${i === s[0] ? 'color:#56B4E9;font-weight:700' : 'color:#C9D8F2'}">${AC.LET[i]}. ${AC.esc(o)}${i === s[0] ? ' ✔' : ''}</div>`).join('') + `<p class="muted">${AC.esc(s[1])}</p>`;
+      h += `<div style="margin-top:8px;padding-top:8px;border-top:1px solid #1F3556">${(s[4] || []).map(x => `<p style="margin:.3em 0">${AC.esc(x)}</p>`).join('')}</div></div>`;
+    });
   });
   return h;
 }
