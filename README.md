@@ -39,3 +39,9 @@ Signaler pendant le test final : le signalement reprend l'identifiant de la ques
 
 ## v19.3 (13/12/2026)
 Bouton « Aperçu joueur » dans la tour de contrôle (règle 39) : écran joueur en lecture seule, ouvert dans la TDC, qui suit la séance en direct avec le bandeau « Aperçu joueur · non compté ». Rien n'est envoyé au relais, aucun point, aucun joueur ajouté, rien n'est écrit dans le navigateur ; le bouton Signaler y est désactivé. Code de séance contrôlé (règle 40) : 16 caractères.
+
+## v19.4 — correction de la banque de 600 questions
+- Clés de réponse corrigées (B017, B021, B036, B071, B332) et question B177 reconstituée (une seule bonne réponse) ; distracteurs B127 et B223 remplacés ; formulations B437, B464, B494, B393, B569 précisées après vérification dans les sources.
+- Seul le bloc chiffré de la banque change ; le code de la tour de contrôle est inchangé.
+
+© 2026 SAS BELM DEVELOPPEMENT. Tous droits réservés.
