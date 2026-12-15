@@ -2,6 +2,12 @@
 
 © 2026 SAS BELM DEVELOPPEMENT. Tous droits réservés.
 
+## Version v20 (moteur commun, règle 41)
+- Le relais, le test final noté (tirage, ordre par étudiant, barème, correction, questions neutralisées) et les exports viennent du moteur commun `BelmDeveloppement/moteur-jeuxlive`, relié par sous-module (`vendor/moteur-jeuxlive`).
+- Pseudo, nom et prénom sont saisis à l'inscription (nom et prénom réservés à l'enseignant, jamais affichés ni projetés). Réponses et identité transmises en clair par le relais (conservé 24 h), plus de chiffrement ECDH.
+- Export ZIP `22-AAAA-MM-JJ.zip` : synthèse, classement avec deux notes sur 20 (test final et cours « au fil de l'eau »), détail par étudiant, classement par points de cours, détail des Questions de cours, signalements. Refusé sans la clé de la tour.
+- Publication par GitHub Pages (workflow `Pages jeu 22` sur main).
+
 ## Version v19 (deck 500 diapos, 152 questions)
 - 8 nouvelles questions (ACL, protocoles, STP) ; 4 schémas redessinés.
 - Signaler (joueur et tour, hors ligne, revue du backlog), Rappel par page, Nouvelle partie, avatars et classement en barres, correction très détaillée dans la tour, QR « secours téléphone » (PC en premier), joueur non compté deux fois s'il change d'appareil.

@@ -47,7 +47,7 @@ pre.ctx{margin:.5em 0;padding:10px 12px;background:#050A14;border:1px solid var(
 .sheet h3{color:var(--cy);margin:1em 0 .3em;font-size:1em}.sheet ul{padding-left:1.2em;margin:.3em 0}.sheet li{margin:.25em 0}
 body{max-width:760px;margin:0 auto}body.apercu{padding-top:44px}#apbanner{position:fixed;top:0;left:0;right:0;z-index:200;background:#FF8A3D;color:#111;font-weight:800;text-align:center;padding:10px;border-bottom:3px solid #111}body.apercu #app button:not([onclick^="tfGo"]),body.apercu #app input,body.apercu #app textarea,body.apercu #app select,body.apercu #fx button[onclick*="'sig'"]{pointer-events:none}body.apercu #fx button[onclick*="'sig'"]{opacity:.4}</style></head><body><div id="app" class="wrap"></div><script>/* © 2026 SAS BELM DEVELOPPEMENT. Tous droits réservés.  LAN Live : application d'interaction (jeu 22), cours « Sécurité des accès ». */
 'use strict';
-const AC = {};
+var AC = window.AC || {};
 AC.AV = ['🦊', '🐼', '🦉', '🐙', '🦁', '🐢', '🦄', '🐧', '🐝', '🦅', '🐬', '🦋'];   // avatars proposés au joueur
 AC.DEFAULT_RELAY = 'https://ntfy.sh';
 AC.LET = ['A', 'B', 'C', 'D'];
@@ -68,142 +68,7 @@ AC.CLOUDPT = 50;   // points par mot attendu trouvé (nuage de mots)
 AC.grp = id => AC.PUB.groups.find(g => g.id === id);
 AC.rankList = pl => Object.keys(pl).map(p => Object.assign({pid:p}, pl[p])).sort((a, b) => (b.pts - a.pts) || (a.tt - b.tt) || a.n.localeCompare(b.n, 'fr'));
 
-/* ---------------- Relais (ntfy) : états diffusés en morceaux ---------------- */
-AC.CH = 1500; AC.CHW = 50000;
-AC.DEFAULT_WS = 'wss://cpro-relay.belmdeveloppement.workers.dev/ps';   // relais Cloudflare (WebSocket, port 443) ; ntfy reste le repli
-AC.Relay = function (base, sid, ws) {
-  this.base = (base || AC.DEFAULT_RELAY).replace(/\/+$/, '');
-  this.tH = 'ac' + sid + 'h'; this.tP = 'ac' + sid + 'p'; this.tS = 'ac' + sid + 's';
-  this.room = sid;
-  const h = AC.hash(); this.wsBase = h.ws === '0' ? '' : (h.ws || (ws === undefined ? AC.DEFAULT_WS : ws));
-  this._subs = {}; this._acks = {}; this._seen = new Set(); this._ws = null; this._wsUp = false; this._fails = 0; this._dead = false;
-};
-AC.Relay.prototype.useWs = function (topic) { return !!this.wsBase && (topic === this.tH || topic === this.tP || topic === this.tS); };
-AC.Relay.prototype.wsUp = function () { return this._wsUp; };
-AC.Relay.prototype._statusAll = function () { Object.keys(this._subs).forEach(t => this._subs[t].upd && this._subs[t].upd()); };
-AC.Relay.prototype._wsOpen = function () {
-  if (!this.wsBase || this._ws || this._dead) return;
-  let w; try { w = new WebSocket(this.wsBase + (this.wsBase.indexOf('?') > 0 ? '&' : '?') + 'room=' + encodeURIComponent(this.room)); }
-  catch (e) { this._wsRetry(); return; }
-  this._ws = w; let ping = null, closed = false;
-  w.onopen = () => {
-    this._wsUp = true; this._fails = 0;
-    Object.keys(this._subs).forEach(t => { if (this._subs[t].ws) w.send(JSON.stringify({a: 'sub', t, since: this._subs[t].last})); });
-    ping = setInterval(() => { try { w.send('ping'); } catch (e) {} }, 25000);
-    this._statusAll();
-  };
-  w.onmessage = e => {
-    if (e.data === 'pong') return;
-    let m; try { m = JSON.parse(e.data); } catch (x) { return; }
-    if (m.a === 'ack') { const k = this._acks[m.u]; if (k) { clearTimeout(k.t); delete this._acks[m.u]; if (m.n === 0 && k.fb) k.fb(); } return; }
-    if (m.a !== 'msg') return;
-    const s = this._subs[m.t]; if (!s) return;
-    s.last = m.id;
-    let o; try { o = JSON.parse(m.m); } catch (x) { return; }
-    s.cb(o, m.t === this.tS && m.ts ? {time: m.ts / 1000, ws: true} : undefined);   // sujet diapos : horodatage serveur (pour ignorer les diapos d'avant l'ouverture)
-  };
-  const end = () => {
-    if (closed) return; closed = true; clearInterval(ping);
-    this._ws = null; this._wsUp = false; this._fails++; this._statusAll(); this._wsRetry();
-  };
-  w.onclose = end; w.onerror = end;
-};
-AC.Relay.prototype._wsRetry = function () { if (this._dead) return; setTimeout(() => this._wsOpen(), Math.min(15000, 1000 * Math.pow(2, Math.min(this._fails, 4)))); };
-AC.Relay.prototype._wsSend = function (o) { try { this._ws.send(JSON.stringify(o)); return true; } catch (e) { return false; } };
-AC.Relay.prototype._ntfy = async function (topic, body) {
-  for (let i = 0; i < 5; i++) {
-    try { const r = await fetch(this.base + '/' + topic, {method: 'POST', body}); if (r.ok) return true; if (r.status === 429) await AC.sleep(4000); }
-    catch (e) { /* réseau */ }
-    await AC.sleep(500 * (i + 1));
-  }
-  return false;
-};
-/* post : par WebSocket si disponible (avec repli sur ntfy si personne n'écoute ou pas d'accusé), sinon par ntfy */
-AC.Relay.prototype.post = async function (topic, obj) {
-  obj = Object.assign({_u: AC.rid(10)}, obj);
-  const body = JSON.stringify(obj);
-  if (this.useWs(topic) && this._wsUp) {
-    const fb = () => this._ntfy(topic, body);
-    const t = setTimeout(() => { delete this._acks[obj._u]; fb(); }, 2500);
-    this._acks[obj._u] = {t, fb};
-    if (this._wsSend({a: 'pub', t: topic, m: body, u: obj._u})) return true;
-    clearTimeout(t); delete this._acks[obj._u];
-  }
-  return this._ntfy(topic, body);
-};
-AC.Relay.prototype.sub = function (topic, since, onmsg, onstatus) {
-  let last = since, es = null, dead = false, esOk = false;
-  const seen = this._seen;
-  const deliver = (o, m) => {
-    if (o && o._u) { if (seen.has(o._u)) return; seen.add(o._u); if (seen.size > 20000) seen.clear(); }
-    onmsg(o, m);
-  };
-  const upd = () => onstatus && onstatus(esOk || this._wsUp ? 'ok' : 'retry');
-  const open = () => {
-    if (dead) return;
-    es = new EventSource(this.base + '/' + topic + '/sse?since=' + encodeURIComponent(last));
-    es.onopen = () => { esOk = true; upd(); };
-    es.onerror = () => { esOk = false; upd(); try { es.close(); } catch (e) {} setTimeout(open, this._wsUp ? 15000 : 2500); };
-    es.onmessage = e => {
-      let m; try { m = JSON.parse(e.data); } catch (x) { return; }
-      if (m.event && m.event !== 'message') return;
-      if (m.id) last = m.id;
-      let o; try { o = JSON.parse(m.message); } catch (x) { return; }
-      deliver(o, m);
-    };
-  };
-  open();
-  if (this.useWs(topic)) {
-    this._subs[topic] = {last: 0, cb: (o, mm) => deliver(o, mm), ws: true, upd};
-    if (this._wsUp) this._wsSend({a: 'sub', t: topic, since: 0}); else this._wsOpen();
-  }
-  return () => { dead = true; try { es.close(); } catch (e) {} delete this._subs[topic]; };
-};
-AC.Relay.prototype.pubState = function (st) {
-  const s = JSON.stringify(st), n = Math.ceil(s.length / AC.CH);
-  const ntfyGo = () => {               // copie sur ntfy (repli) : seulement si le relais ne suffit pas, pour ménager le quota de ntfy.sh
-    this._pending = {v: st.v, s, n};
-    if (this._busy) return;
-    this._busy = true;
-    (async () => {
-      while (this._pending) {
-        const p = this._pending; this._pending = null;
-        let ok = true;
-        for (let i = 0; i < p.n && ok; i++) ok = await this._ntfy(this.tH, JSON.stringify({_u: AC.rid(10), v: p.v, i, n: p.n, d: p.s.slice(i * AC.CH, (i + 1) * AC.CH)}));
-        this.lastOk = ok;
-      }
-      this._busy = false;
-    })();
-  };
-  if (this.wsBase && this._wsUp) {     // WebSocket : état complet en un ou quelques gros messages, immédiat
-    const k = Math.ceil(s.length / AC.CHW);
-    let sent = true;
-    for (let i = 0; i < k; i++) {
-      const u = AC.rid(10);
-      if (i === 0) {                   // accusé du relais : si aucun abonné (n=0) ou pas de réponse en 2,5 s, on recopie sur ntfy
-        const t = setTimeout(() => { delete this._acks[u]; ntfyGo(); }, 2500);
-        this._acks[u] = {t, fb: ntfyGo};
-      }
-      if (!this._wsSend({a: 'pub', t: this.tH, m: JSON.stringify({_u: AC.rid(10), v: st.v, i, n: k, d: s.slice(i * AC.CHW, (i + 1) * AC.CHW)}), u: i === 0 ? u : undefined})) sent = false;
-    }
-    if (sent && AC.hash().ntfy !== '1') return;     // ajouter « &ntfy=1 » au lien de la tour pour toujours doubler sur ntfy
-  }
-  ntfyGo();
-};
-AC.Assembler = function (cb) {
-  const parts = {}; let cur = -1;
-  return o => {
-    if (o == null || o.v == null || o.v < cur) return;
-    const key = o.v + '/' + o.n, p = parts[key] || (parts[key] = {n: o.n, a: []});
-    p.a[o.i] = o.d;
-    let ok = true; for (let i = 0; i < p.n; i++) if (p.a[i] == null) ok = false;
-    if (ok && o.v > cur) {
-      cur = o.v;
-      try { cb(JSON.parse(p.a.join(''))); } catch (e) { console.error(e); }
-      Object.keys(parts).forEach(k => { if (parseInt(k, 10) < cur) delete parts[k]; });
-    }
-  };
-};
+</script><script src="vendor/moteur-jeuxlive/transport/relais.js"></script><script src="vendor/moteur-jeuxlive/moteur/test-final.js"></script><script src="vendor/moteur-jeuxlive/moteur/bilan-test.js"></script><script>
 
 /* ---------------- Habillage : salle réseau / supervision ---------------- */
 AC.PORTS = n => '<span class="ports">' + Array.from({length:n}, (_, i) => `<i style="--d:${(i * 0.13).toFixed(2)}s"></i>`).join('') + '</span>';
@@ -288,23 +153,6 @@ AC.prng = seed => { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 
 AC.shuf = (arr, seed) => { const r = AC.prng(seed), a = arr.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); const t = a[i]; a[i] = a[j]; a[j] = t; } return a; };
 AC.b64 = u8 => { let s = ''; u8.forEach(b => s += String.fromCharCode(b)); return btoa(s); };
 AC.unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
-/* chiffrement ECDH P-256 + AES-GCM : seule la tour de contrôle (clé privée) peut lire les réponses du test et l'identité des étudiants */
-AC.encFor = async (pkJwk, obj) => {
-  const pk = await crypto.subtle.importKey('jwk', pkJwk, {name:'ECDH', namedCurve:'P-256'}, false, []);
-  const kp = await crypto.subtle.generateKey({name:'ECDH', namedCurve:'P-256'}, true, ['deriveKey']);
-  const k = await crypto.subtle.deriveKey({name:'ECDH', public:pk}, kp.privateKey, {name:'AES-GCM', length:256}, false, ['encrypt']);
-  const iv = crypto.getRandomValues(new Uint8Array(12));
-  const ct = new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM', iv}, k, new TextEncoder().encode(JSON.stringify(obj))));
-  return {e:await crypto.subtle.exportKey('jwk', kp.publicKey), iv:AC.b64(iv), c:AC.b64(ct)};
-};
-AC.decWith = async (skJwk, d) => {
-  const sk = await crypto.subtle.importKey('jwk', skJwk, {name:'ECDH', namedCurve:'P-256'}, false, ['deriveKey']);
-  const ep = await crypto.subtle.importKey('jwk', d.e, {name:'ECDH', namedCurve:'P-256'}, false, []);
-  const k = await crypto.subtle.deriveKey({name:'ECDH', public:ep}, sk, {name:'AES-GCM', length:256}, false, ['decrypt']);
-  return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM', iv:AC.unb64(d.iv)}, k, AC.unb64(d.c))));
-};
-/* note du test final (règle 33) : bonne +1, mauvaise −1/3, « Je ne sais pas » 0 ; note sur 20 = 0,4 × (bonnes − mauvaises ÷ 3), plancher 0 ; seuil 10/20 */
-AC.note = (bonnes, mauvaises) => Math.max(0, 0.4 * (bonnes - mauvaises / 3));
 AC.SEUIL = 10;
 AC.n1 = x => (Math.round(x * 10) / 10).toFixed(1).replace('.', ',');
 /* barres de progression avec avatar (classement) : rang + nom + points écrits : jamais la couleur seule */
@@ -330,7 +178,7 @@ const LS = 'ac_player_' + SID, APERCU = H.apercu === '1';
 let me = {}, sent = {}, draft = {}, pub = null, recvAt = 0, status = 'connexion…', lastJoin = 0, rk0 = null, sheet = '', dirty = false;
 if (!APERCU) { try { me = JSON.parse(localStorage.getItem(LS) || '{}'); sent = JSON.parse(localStorage.getItem(LS + '_s') || '{}'); } catch (e) {} }
 if (!me.pid) me.pid = 'p' + AC.rid(8);
-if (APERCU) { me = {pid:'apercu', n:'Aperçu', av:0, rep:[]}; document.title = 'JOUEUR · Aperçu joueur (non compté)'; document.addEventListener('DOMContentLoaded', () => { document.body.classList.add('apercu'); const b = document.createElement('div'); b.id = 'apbanner'; b.textContent = '■ Aperçu joueur · non compté'; document.body.prepend(b); }); }
+if (APERCU) { me = {pid:'apercu', n:'Aperçu', nom:'Aperçu', pre:'Aperçu', av:0, rep:[]}; document.title = 'JOUEUR · Aperçu joueur (non compté)'; document.addEventListener('DOMContentLoaded', () => { document.body.classList.add('apercu'); const b = document.createElement('div'); b.id = 'apbanner'; b.textContent = '■ Aperçu joueur · non compté'; document.body.prepend(b); }); }
 const save = () => { if (APERCU) return; try { localStorage.setItem(LS, JSON.stringify(me)); localStorage.setItem(LS + '_s', JSON.stringify(sent)); } catch (e) {} };
 const relay = new AC.Relay(RELAY, SID);
 const send = o => APERCU ? undefined : relay.post(relay.tP, Object.assign({pid:me.pid}, o));
@@ -371,7 +219,7 @@ window.validW = () => {
   const w = (draft[k] || []).map(x => x.trim()).filter(Boolean).slice(0, 3); if (!w.length) return;
   sent[k] = w; save(); send({k:'W', q:pub.cur.qid, ik:pub.cur.k, w}); render();
 };
-const typing = () => { const a = document.activeElement; return !!(a && /^(w\d|nm|tn|tp)$/.test(a.id)); };
+const typing = () => { const a = document.activeElement; return !!(a && /^(w\d|nm|nom|pre)$/.test(a.id)); };
 function dtHtml(d) {
   if (!d) return '';
   return `${d.d ? `<p style="margin:.6em 0 0">${AC.esc(d.d)}</p>` : ''}${d.w && d.w.length ? `<p style="margin:.6em 0 .2em"><b>Pourquoi pas les autres</b></p>${d.w.map(x => `<div style="margin:2px 0">✗ ${AC.esc(x[0])} : ${AC.esc(x[1])}</div>`).join('')}` : ''}${d.r ? `<p style="margin:.6em 0 0">● Rôle en cybersécurité : ${AC.esc(d.r)}</p>` : ''}`;
@@ -555,8 +403,8 @@ function render() {
 }
 /* ===== v19 joueur : avatars, Signaler, Rappel, Nouvelle partie, appareil de secours, test final ===== */
 me.rep = me.rep || []; if (me.av === undefined) me.av = -1;
-let draftName = '', sgNote = '';
-const jmsg = () => ({k:'J', n:me.n, av:me.av >= 0 ? me.av : AC.hnum(me.pid) % AC.AV.length, re:me.re ? 1 : 0, g:me.gen});
+let draftName = '', draftNom = '', draftPre = '', sgNote = '';
+const jmsg = () => ({k:'J', n:me.n, av:me.av >= 0 ? me.av : AC.hnum(me.pid) % AC.AV.length, re:me.re ? 1 : 0, g:me.gen, nom:me.nom || '', prenom:me.pre || ''});
 function onPub() {
   if (APERCU) return;
   if (pub.gen !== undefined) {
@@ -573,10 +421,13 @@ function flushReports() {
   save();
 }
 setInterval(() => { if (pub) flushReports(); }, 6000); window.addEventListener('online', () => { if (pub) flushReports(); });
-window.avPick = i => { const e = $('nm'); if (e) draftName = e.value; me.av = i; render(); };
+window.avPick = i => { const e = $('nm'); if (e) draftName = e.value; const a = $('nom'), b = $('pre'); if (a) draftNom = a.value; if (b) draftPre = b.value; me.av = i; render(); };
 window.join = () => {
   const e = $('nm'); const n = ((e ? e.value : draftName) || '').trim().slice(0, 16);
   if (!n) { $('err').textContent = 'Saisissez un pseudo.'; return; }
+  const nom = (($('nom') ? $('nom').value : draftNom) || '').trim().slice(0, 40), pre = (($('pre') ? $('pre').value : draftPre) || '').trim().slice(0, 40);
+  if (!nom || !pre) { $('err').textContent = 'Saisissez votre nom et votre prénom.'; return; }
+  me.nom = nom; me.pre = pre;
   const re = $('re'); me.re = !!(re && re.checked); me.n = n; me.rejoin = false; if (me.av < 0) me.av = AC.hnum(me.pid) % AC.AV.length;
   save(); send(jmsg()); lastJoin = Date.now(); status = 'inscription envoyée…'; render();
 };
@@ -587,6 +438,8 @@ function joinScreen() {
    <p class="muted"><b>● Jouez sur un PC</b> (recommandé). Le téléphone ne sert qu’en secours.</p>
    ${nouv ? '<p class="ok">↺ Nouvelle partie : votre pseudo et votre avatar sont conservés. Vérifiez-les puis rejoignez.</p>' : ''}
    <p>Votre pseudo :</p><input id="nm" maxlength="16" value="${AC.esc(draftName || me.n || '')}" style="width:100%;padding:12px;font-size:1.1em;background:#050A14;color:#E8F1FF;border:2px solid #1F3556;border-radius:10px" onkeydown="if(event.key==='Enter')join()">
+   <p>Vos nom et prénom : <span class="muted">(réservés à l’enseignant pour la note ; jamais affichés ni projetés)</span></p>
+   <input id="nom" maxlength="40" placeholder="Nom" value="${AC.esc(draftNom || me.nom || '')}" class="sg"><input id="pre" maxlength="40" placeholder="Prénom" value="${AC.esc(draftPre || me.pre || '')}" class="sg">
    <p>Votre avatar : <span class="muted">(${me.av >= 0 ? AC.avn(me.av) : 'aucun choisi : attribué automatiquement'})</span></p>
    <div class="avg">${AC.AV.map((a, i) => `<button class="avb ${me.av === i ? 'on' : ''}" onclick="avPick(${i})"><b>${a}</b>${AC.AVN[i]}</button>`).join('')}</div>
    <label class="muted"><input type="checkbox" id="re" ${me.re ? 'checked' : ''}> J’ai déjà joué sous ce pseudo sur un autre appareil : reprendre mon score (je ne suis pas compté deux fois)</label>
@@ -604,8 +457,8 @@ window.sgSend = () => {
 };
 function tfCur() {
   const t = TF(); if (!t || !me.tf || me.tf.id !== t.id || !me.tf.go || me.tf.done) return null;
-  const ord = tfOrder(t), pg = Math.max(0, Math.min(ord.length - 1, tfPg)), q = t.qs[ord[pg]];
-  return {bi:q[0], txt:q[1], pos:pg + 1, n:ord.length, tid:t.id};
+  const ch = tfChoix(t), pg = Math.max(0, Math.min(ch.length - 1, tfPg)), c = ch[pg];
+  return {bi:c.num - 1, txt:c.enonce, pos:pg + 1, n:ch.length, tid:t.id};
 }
 function sigHtml() {
   const c = pub && pub.cur, tq = tfCur();
@@ -644,54 +497,58 @@ function lb() {
   const r = myRec();
   return `<div class="card"><h2>Classement</h2>${AC.bars(pub.lb, {me:r ? r[0] : 0})}${r && r[0] > pub.lb.length ? `<p class="muted" style="margin:8px 0 0">Vous : rang ${r[0]} · ${r[1]} pts</p>` : ''}</div>`;
 }
-/* ---------- test final (règle 33) ---------- */
+/* ---------- test final (règle 33) : tirage, ordre par étudiant et barème viennent du moteur commun (AC.TEST) ---------- */
 const TF = () => pub && pub.tf && pub.tf.st === 'open' ? pub.tf : null;
 function tfState(t) {
-  if (!me.tf || me.tf.id !== t.id) { me.tf = {id:t.id, nom:'', pre:'', ans:{}, cur:0, go:APERCU ? 1 : 0, done:0, ack:0}; save(); }
+  if (!me.tf || me.tf.id !== t.id) { me.tf = {id:t.id, ans:{}, go:APERCU ? 1 : 0, done:0, ack:0}; save(); }
   return me.tf;
 }
-function tfOrder(t) { return AC.shuf(t.qs.map((x, i) => i), AC.hnum(me.pid + t.id)); }
-function tfOpts(t, i) { return AC.shuf([0, 1, 2, 3], AC.hnum(me.pid + t.id + 'o' + i)); }
+let tfCache = {k:'', ch:null};
+function tfChoix(t) {   // questions et réponses dans l'ordre propre à ce joueur : la tour obtient le même ordre, sans clé
+  const k = t.id + '|' + t.seed + '|' + me.pid;
+  if (tfCache.k !== k) tfCache = {k, ch:AC.TEST.choixEtudiant(t.qs.map(x => ({num:x[0] + 1, enonce:x[1], propositions:x[2]})), t.seed + '|' + me.pid)};
+  return tfCache.ch;
+}
 let tfPg = 0;
-window.tfId = () => { const T = tfState(TF()); T.nom = ($('tn').value || '').trim().slice(0, 40); T.pre = ($('tp').value || '').trim().slice(0, 40); if (!T.nom || !T.pre) { $('te').textContent = 'Saisissez votre nom et votre prénom (visibles seulement par l’enseignant).'; return; } T.go = 1; save(); tfPg = 0; render(); };
-window.tfPick = (i, o) => { const t = TF(), T = tfState(t); if (T.done) return; T.ans[i] = o; save(); tfProg(); render(); };
+window.tfGo0 = () => { const T = tfState(TF()); T.go = 1; save(); tfPg = 0; tfProg(true); render(); };
+window.tfPick = (num, k) => { const t = TF(), T = tfState(t); if (T.done || APERCU) return; T.ans[num] = k < 0 ? 'nsp' : k; save(); tfProg(); render(); };
 window.tfGo = k => { tfPg = k; render(); };
-let tfLast = 0; function tfProg() { const t = TF(), T = me.tf; if (!t || !T) return; send({k:'TP', tid:t.id, n:Object.keys(T.ans).length}); tfLast = Date.now(); }
+let tfLast = 0; function tfProg(force) { const t = TF(), T = me.tf; if (!t || !T || APERCU) return; if (!force && Date.now() - tfLast < 2000) return; send({k:'E', tid:t.id, rep:T.ans}); tfLast = Date.now(); }
 window.tfValid = async () => {
   const t = TF(), T = tfState(t); if (T.done) return;
-  const na = Object.keys(T.ans).filter(i => T.ans[i] >= 0).length, blank = t.qs.length - na;
+  const na = Object.keys(T.ans).filter(i => T.ans[i] !== 'nsp').length, blank = t.qs.length - na;
   if (!confirm((blank ? blank + ' question(s) sans réponse ou « Je ne sais pas » (0 point). ' : '') + 'Valider le test ? Cette validation est DÉFINITIVE : vous ne pourrez plus modifier vos réponses.')) return;
   T.done = 1; save(); await tfSendV(); render();
 };
 async function tfSendV() {
   const t = pub && pub.tf, T = me.tf; if (!t || !T || !T.done || T.ack) return;
-  try { const d = await AC.encFor(t.pk, {tid:t.id, pid:me.pid, nom:T.nom, pre:T.pre, a:T.ans}); send({k:'TV', tid:t.id, d}); } catch (e) { console.error(e); }
+  try { send({k:'V', tid:t.id, rep:T.ans}); } catch (e) { console.error(e); }
 }
-setInterval(() => { if (me.tf && me.tf.done && !me.tf.ack) tfSendV(); if (TF() && me.tf && me.tf.go && !me.tf.done && Date.now() - tfLast > 15000) tfProg(); }, 8000);
+setInterval(() => { if (me.tf && me.tf.done && !me.tf.ack) tfSendV(); if (TF() && me.tf && me.tf.go && !me.tf.done && Date.now() - tfLast > 15000) tfProg(true); }, 8000);
 function tfView() {
   const t = TF(), T = tfState(t);
   if (T.done) return `<div class="card" style="margin:12px;text-align:center"><h2>Test final</h2><p style="font-size:1.3em"><b class="ok">✓ Test validé</b></p><p>${T.ack ? '✓ Vos réponses sont bien reçues par l’enseignant.' : '● Envoi en cours… ne fermez pas cette page.'}</p><p class="muted">Vous pouvez attendre en silence : les résultats seront donnés par l’enseignant.</p></div>`;
   if (!T.go) return `<div class="card" style="margin:12px"><h2>Test final · ${t.qs.length} questions</h2><p>Chacun à son rythme, <b>sans minuteur</b>. Vous pouvez revenir sur vos réponses jusqu’au bouton « Valider le test », qui est <b>définitif</b>.</p>
     <ul><li>Bonne réponse : <b>+ 1</b> · mauvaise réponse : <b>− 1/3</b> · « Je ne sais pas » : <b>0</b>.</li><li>Note sur 20 = 0,4 × (bonnes − mauvaises ÷ 3), jamais en dessous de 0 · seuil de réussite : 10/20.</li><li>Le bouton Rappel est désactivé pendant le test.</li></ul>
-    <p>Votre identité (nom et prénom) n’est <b>jamais</b> affichée aux autres ni projetée ; elle est transmise chiffrée à l’enseignant seulement.</p>
-    <input class="sg" id="tn" placeholder="Nom" maxlength="40" value="${AC.esc(T.nom)}"><input class="sg" id="tp" placeholder="Prénom" maxlength="40" value="${AC.esc(T.pre)}"><p id="te" class="ko"></p><button class="btn go xl" onclick="tfId()">Commencer le test</button></div>`;
-  const ord = tfOrder(t), n = ord.length, pg = Math.max(0, Math.min(n - 1, tfPg)), i = ord[pg], q = t.qs[i], op = tfOpts(t, i), cur = T.ans[i];
-  const grid = ord.map((qi, k) => `<button class="btn sm ${k === pg ? '' : 'alt'}" style="min-width:2.6em;margin:2px" onclick="tfGo(${k})">${k + 1}${T.ans[qi] !== undefined ? (T.ans[qi] === -1 ? '–' : '✓') : ''}</button>`).join('');
+    <p>Vous passez le test sous le nom <b>${AC.esc((me.nom || '') + ' ' + (me.pre || ''))}</b> (saisi à l’inscription). Ce nom n’est <b>jamais</b> affiché aux autres ni projeté : il est transmis à l’enseignant avec vos réponses.</p>
+    <button class="btn go xl" onclick="tfGo0()">Commencer le test</button></div>`;
+  const ch = tfChoix(t), n = ch.length, pg = Math.max(0, Math.min(n - 1, tfPg)), c = ch[pg], cur = T.ans[c.num];
+  const grid = ch.map((x, k) => `<button class="btn sm ${k === pg ? '' : 'alt'}" style="min-width:2.6em;margin:2px" onclick="tfGo(${k})">${k + 1}${T.ans[x.num] !== undefined ? (T.ans[x.num] === 'nsp' ? '–' : '✓') : ''}</button>`).join('');
   const answered = Object.keys(T.ans).length;
   return `<div style="padding:12px"><div class="card"><div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px"><span class="tag"><b>Test final</b> · question ${pg + 1} / ${n}</span><span class="tag">${answered} / ${n} traitées · ✓ répondue · – « Je ne sais pas »</span></div>
-   <p style="font-size:1.12em;margin:.7em 0"><b>${AC.esc(q[1])}</b></p>
-   ${op.map((o, k) => `<button class="opt ${cur === o ? 'sel' : ''}" style="--oc:${AC.LCOL[k]}" onclick="tfPick(${i},${o})"><span class="lt">${AC.LET[k]}</span><span style="flex:1">${AC.esc(q[2][o])}</span></button>`).join('')}
-   <button class="opt ${cur === -1 ? 'sel' : ''}" style="--oc:#8FA6C8" onclick="tfPick(${i},-1)"><span class="lt">?</span><span style="flex:1">Je ne sais pas (0 point)</span></button>
+   <p style="font-size:1.12em;margin:.7em 0"><b>${AC.esc(c.enonce)}</b></p>
+   ${c.perm.map((o, k) => `<button class="opt ${cur === k ? 'sel' : ''}" style="--oc:${AC.LCOL[k]}" onclick="tfPick(${c.num},${k})"><span class="lt">${AC.LET[k]}</span><span style="flex:1">${AC.esc(c.propositions[o])}</span></button>`).join('')}
+   <button class="opt ${cur === 'nsp' ? 'sel' : ''}" style="--oc:#8FA6C8" onclick="tfPick(${c.num},-1)"><span class="lt">?</span><span style="flex:1">Je ne sais pas (0 point)</span></button>
    <div style="display:flex;gap:8px;margin-top:8px"><button class="btn alt" ${pg ? '' : 'disabled'} onclick="tfGo(${pg - 1})">◀ Précédente</button><button class="btn alt" ${pg < n - 1 ? '' : 'disabled'} onclick="tfGo(${pg + 1})">Suivante ▶</button></div></div>
    <div class="card"><h2>Mes réponses</h2>${grid}<p style="margin:10px 0 0"><button class="btn red xl" onclick="tfValid()">Valider le test (définitif)</button></p></div></div>`;
 }
 function render() {
   if (sheet) { dirty = true; return; }
   if (typing() && !(pub && pub.tf)) { if (pub && pub.cur && pub.cur.st === 'open' && sent[key()] === undefined) { tinyStatus(); return; } }
-  if (typing() && /^(tn|tp|nm)$/.test(document.activeElement.id)) { tinyStatus(); return; }
+  if (typing() && /^(nm|nom|pre)$/.test(document.activeElement.id)) { tinyStatus(); return; }
   let h;
   const foot = `<div class="foot" style="padding-bottom:64px">${AC.FOOT}<br><span id="st">${status}</span></div><div id="fx">${fxHtml()}</div>`;
-  if (!me.n || me.rejoin) { $('app').innerHTML = joinScreen() + foot; return; }
+  if (!me.n || !me.nom || !me.pre || me.rejoin) { $('app').innerHTML = joinScreen() + foot; return; }
   h = topbar();
   if (!pub) h += `<div class="card" style="margin:12px">Connexion à la séance…</div>`;
   else if (!myRec()) h += `<div class="card" style="margin:12px">Inscription en cours…<br><span class="muted">Si cela dure, vérifiez que la séance est bien ouverte par l’enseignant.</span></div>`;
