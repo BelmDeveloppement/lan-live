@@ -3114,7 +3114,7 @@ window.resume = t => { const s = t === 'de test' ? ui.resumeT : ui.resume; ui.re
 window.startNew = () => { newGame($('ntest').checked, $('rl').value.trim() || AC.DEFAULT_RELAY, $('nfix').checked); };
 
 function header() {
-  const n = nPl(), tabs = [['pilot', 'Pilotage'], ['quest', 'Questions'], ['rank', 'Classement'], ['corr', 'Corrigés'], ['guide', 'Guide']];
+  const n = nPl(), tabs = [['pilot', 'TDC · Pilotage'], ['quest', 'TDC · Questions'], ['rank', 'TDC · Classement'], ['corr', 'TDC · Corrigés'], ['guide', 'TDC · Guide']];
   return `<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px">
    <div><h1 style="margin:0">LAN Live ${G.test ? '<span class="pill test">MODE TEST</span>' : '<span class="pill live">SÉANCE RÉELLE</span>'}</h1><span class="muted">${AC.PORTS(12)} ${AC.esc(relayStatus)}</span></div>
    <div style="text-align:right"><div class="muted">Synchro PowerPoint</div>${syncBadge()}<div class="muted syncAge">${syncAge()}</div><div><b>${n}</b> joueur${n > 1 ? 's' : ''} connecté${n > 1 ? 's' : ''}</div></div></div>
